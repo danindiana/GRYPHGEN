@@ -5,13 +5,14 @@ Handles precomputation, storage, and retrieval of KV caches for efficient
 inference without retrieval.
 """
 
-from typing import Dict, Optional, Any, List, Tuple
-from pathlib import Path
-from dataclasses import dataclass
 import pickle
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
 import torch
 from loguru import logger
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
 @dataclass
@@ -22,11 +23,11 @@ class KVCache:
     The KV cache stores precomputed key-value pairs from the model's
     attention layers, allowing faster inference.
     """
-    document_ids: List[int]
+    document_ids: list[int]
     past_key_values: Any  # Tuple of tensors from transformer
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for serialization."""
         return {
             "document_ids": self.document_ids,
@@ -46,7 +47,7 @@ class KVCacheStore:
     def __init__(
         self,
         cache_dir: Path,
-        model_name: Optional[str] = None,
+        model_name: str | None = None,
         device: str = "cuda"
     ):
         """
@@ -72,7 +73,7 @@ class KVCacheStore:
 
         logger.info(f"KVCacheStore initialized at {cache_dir}")
 
-    def _load_model(self) -> Tuple[Any, Any]:
+    def _load_model(self) -> tuple[Any, Any]:
         """
         Load model and tokenizer on demand.
 
@@ -102,8 +103,8 @@ class KVCacheStore:
 
     def compute_kv_cache(
         self,
-        documents: List[str],
-        document_ids: Optional[List[int]] = None,
+        documents: list[str],
+        document_ids: list[int] | None = None,
         max_length: int = 8192
     ) -> KVCache:
         """
@@ -171,6 +172,22 @@ class KVCacheStore:
 
         return kv_cache
 
+    def _resolve_cache_path(self, cache_name: str) -> Path:
+        """Validate cache_name and return a safe path confined to cache_dir."""
+        if (
+            not cache_name
+            or "/" in cache_name
+            or "\\" in cache_name
+            or ".." in cache_name
+            or cache_name in (".", "..")
+        ):
+            raise ValueError(f"Invalid cache_name: {cache_name!r}")
+        base = self.cache_dir.resolve()
+        candidate = (base / f"{cache_name}.pkl").resolve()
+        if not candidate.is_relative_to(base):
+            raise ValueError(f"Cache path escapes cache_dir: {cache_name!r}")
+        return candidate
+
     def save_cache(
         self,
         kv_cache: KVCache,
@@ -189,7 +206,7 @@ class KVCacheStore:
         Example:
             >>> store.save_cache(cache, "my_cache")
         """
-        cache_file = self.cache_dir / f"{cache_name}.pkl"
+        cache_file = self._resolve_cache_path(cache_name)
 
         logger.info(f"Saving KV cache to {cache_file}")
 
@@ -203,7 +220,7 @@ class KVCacheStore:
     def load_cache(
         self,
         cache_name: str = "default"
-    ) -> Optional[KVCache]:
+    ) -> KVCache | None:
         """
         Load KV cache from file.
 
@@ -216,7 +233,7 @@ class KVCacheStore:
         Example:
             >>> cache = store.load_cache("my_cache")
         """
-        cache_file = self.cache_dir / f"{cache_name}.pkl"
+        cache_file = self._resolve_cache_path(cache_name)
 
         if not cache_file.exists():
             logger.warning(f"Cache file not found: {cache_file}")
@@ -246,7 +263,7 @@ class KVCacheStore:
         Returns:
             True if deleted, False if not found
         """
-        cache_file = self.cache_dir / f"{cache_name}.pkl"
+        cache_file = self._resolve_cache_path(cache_name)
 
         if cache_file.exists():
             cache_file.unlink()
@@ -256,7 +273,7 @@ class KVCacheStore:
             logger.warning(f"Cache not found: {cache_file}")
             return False
 
-    def list_caches(self) -> List[str]:
+    def list_caches(self) -> list[str]:
         """
         List all available caches.
 
@@ -270,7 +287,7 @@ class KVCacheStore:
 
         return cache_names
 
-    def get_cache_info(self, cache_name: str = "default") -> Optional[Dict[str, Any]]:
+    def get_cache_info(self, cache_name: str = "default") -> dict[str, Any] | None:
         """
         Get information about a cache.
 
@@ -280,7 +297,7 @@ class KVCacheStore:
         Returns:
             Dictionary with cache information or None if not found
         """
-        cache_file = self.cache_dir / f"{cache_name}.pkl"
+        cache_file = self._resolve_cache_path(cache_name)
 
         if not cache_file.exists():
             return None
@@ -321,14 +338,14 @@ class CacheManager:
         self.auto_update = auto_update
 
         # Active caches (in memory)
-        self._active_caches: Dict[str, KVCache] = {}
+        self._active_caches: dict[str, KVCache] = {}
 
         logger.info("CacheManager initialized")
 
     def preload_documents(
         self,
-        documents: List[str],
-        document_ids: Optional[List[int]] = None,
+        documents: list[str],
+        document_ids: list[int] | None = None,
         cache_name: str = "default",
         save: bool = True
     ) -> KVCache:
@@ -372,7 +389,7 @@ class CacheManager:
         self,
         cache_name: str = "default",
         load_if_missing: bool = True
-    ) -> Optional[KVCache]:
+    ) -> KVCache | None:
         """
         Get a cache (from memory or disk).
 

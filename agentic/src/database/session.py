@@ -3,8 +3,7 @@
 from typing import Generator
 
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from ..common.config import get_settings
 
@@ -35,8 +34,17 @@ def _get_session_local():
     return _SessionLocal
 
 
+def get_engine():
+    """Return the lazily-initialized SQLAlchemy engine."""
+    return _get_engine()
+
+
+def SessionLocal() -> Session:
+    """Create a new database session using the lazily-initialized sessionmaker."""
+    return _get_session_local()()
+
+
 engine = property(_get_engine)
-SessionLocal = property(_get_session_local)
 
 
 def get_db() -> Generator[Session, None, None]:

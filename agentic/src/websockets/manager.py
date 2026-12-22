@@ -1,7 +1,6 @@
 """WebSocket connection manager."""
 
 import logging
-import json
 from typing import Dict, Set, Any
 from functools import lru_cache
 

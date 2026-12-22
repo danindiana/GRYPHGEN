@@ -7,30 +7,42 @@ grid computing coordination.
 
 import asyncio
 import json
-from typing import Dict, List, Optional, Any
+from typing import Dict, Optional, Any
 from datetime import datetime
-import zmq
-import zmq.asyncio
 from loguru import logger
+
+try:
+    import zmq
+    import zmq.asyncio
+    ZMQ_AVAILABLE = True
+except ImportError:
+    zmq = None  # type: ignore[assignment]
+    ZMQ_AVAILABLE = False
 
 
 class Orchestrator:
     """Main orchestration component using LLM and ZeroMQ."""
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any], zmq_context: Optional[Any] = None):
         """Initialize the orchestrator.
 
         Args:
             config: Configuration dictionary
+            zmq_context: Optional ZeroMQ async context (useful for testing)
         """
         self.config = config
-        self.context = zmq.asyncio.Context()
+        if zmq_context is not None:
+            self.context = zmq_context
+        elif ZMQ_AVAILABLE:
+            self.context = zmq.asyncio.Context()
+        else:
+            self.context = None
         self.is_running = False
 
         # ZeroMQ sockets
-        self.command_socket: Optional[zmq.asyncio.Socket] = None
-        self.pub_socket: Optional[zmq.asyncio.Socket] = None
-        self.sub_socket: Optional[zmq.asyncio.Socket] = None
+        self.command_socket: Optional[Any] = None
+        self.pub_socket: Optional[Any] = None
+        self.sub_socket: Optional[Any] = None
 
         # State management
         self.tasks: Dict[str, Dict] = {}
@@ -41,19 +53,25 @@ class Orchestrator:
         """Initialize orchestration system."""
         logger.info("Initializing Orchestrator...")
 
+        if self.context is None:
+            raise RuntimeError("pyzmq is required to initialize ZeroMQ sockets")
+
         # Setup ZeroMQ sockets
         zmq_config = self.config.get("zeromq", {})
+        router_type = zmq.ROUTER if ZMQ_AVAILABLE else "ROUTER"
+        pub_type = zmq.PUB if ZMQ_AVAILABLE else "PUB"
+        sub_type = zmq.SUB if ZMQ_AVAILABLE else "SUB"
 
         # Command socket (ROUTER) for receiving commands
-        self.command_socket = self.context.socket(zmq.ROUTER)
+        self.command_socket = self.context.socket(router_type)
         self.command_socket.bind(f"tcp://*:{zmq_config.get('orchestrator_port', 5555)}")
 
         # Publisher socket for broadcasting events
-        self.pub_socket = self.context.socket(zmq.PUB)
+        self.pub_socket = self.context.socket(pub_type)
         self.pub_socket.bind(f"tcp://*:{zmq_config.get('pub_port', 5558)}")
 
         # Subscriber socket for receiving updates
-        self.sub_socket = self.context.socket(zmq.SUB)
+        self.sub_socket = self.context.socket(sub_type)
         self.sub_socket.connect(f"tcp://localhost:{zmq_config.get('sub_port', 5559)}")
         self.sub_socket.subscribe(b"")
 
@@ -86,7 +104,8 @@ class Orchestrator:
             self.sub_socket.close()
 
         # Terminate context
-        self.context.term()
+        if self.context is not None:
+            self.context.term()
 
         logger.info("✓ Orchestrator shutdown complete")
 
@@ -167,10 +186,11 @@ class Orchestrator:
         logger.info(f"Task {task_id} submitted")
 
         # Broadcast task submission
-        await self.pub_socket.send_multipart([
-            b"task.submitted",
-            json.dumps({"task_id": task_id, "task": task}).encode()
-        ])
+        if self.pub_socket is not None:
+            await self.pub_socket.send_multipart([
+                b"task.submitted",
+                json.dumps({"task_id": task_id, "task": task}).encode()
+            ])
 
         return {
             "success": True,
@@ -196,10 +216,11 @@ class Orchestrator:
         logger.info(f"Task {task_id} cancelled")
 
         # Broadcast cancellation
-        await self.pub_socket.send_multipart([
-            b"task.cancelled",
-            json.dumps({"task_id": task_id}).encode()
-        ])
+        if self.pub_socket is not None:
+            await self.pub_socket.send_multipart([
+                b"task.cancelled",
+                json.dumps({"task_id": task_id}).encode()
+            ])
 
         return {"success": True, "task_id": task_id}
 

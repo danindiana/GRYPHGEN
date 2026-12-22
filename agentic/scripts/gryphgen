@@ -53,8 +53,9 @@ def _load_config() -> dict:
 
 def _save_config(cfg: dict) -> None:
     _CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    lines = [f'{k} = "{v}"' for k, v in cfg.items()]
+    lines = [f"{k} = {json.dumps(str(v))}" for k, v in cfg.items()]
     _CONFIG_PATH.write_text("\n".join(lines) + "\n")
+    os.chmod(_CONFIG_PATH, 0o600)
 
 
 def _resolve_key(args) -> str:
@@ -82,7 +83,15 @@ def _resolve_url(args) -> str:
 
 # ── HTTP ──────────────────────────────────────────────────────────────────────
 
+def _validate_http_url(url: str) -> str:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Unsupported URL (must be http:// or https://): {url!r}")
+    return url
+
+
 def _post(url: str, payload: dict, key: str, timeout: int = 180) -> dict:
+    _validate_http_url(url)
     data = json.dumps(payload).encode()
     req = urllib.request.Request(
         url,
@@ -99,6 +108,7 @@ def _post(url: str, payload: dict, key: str, timeout: int = 180) -> dict:
 
 
 def _get(url: str, key: str | None = None, timeout: int = 10) -> dict | list:
+    _validate_http_url(url)
     headers: dict = {"User-Agent": "gryphgen-cli/1.0"}
     if key:
         headers["X-API-Key"] = key

@@ -1,8 +1,11 @@
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
+
+const MCP_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 use crate::config::McpServerConfig;
 use super::{
@@ -40,7 +43,8 @@ impl McpClient {
         cmd.args(&cfg.args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::inherit());
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
 
         // Merge environment variables, resolving ${VAR} patterns
         for (k, v) in &cfg.env {
@@ -105,37 +109,53 @@ impl McpClient {
         self.stdin.write_all(line.as_bytes()).await?;
         self.stdin.flush().await?;
 
-        // Read response lines until we get one matching our id
-        loop {
-            let mut raw = String::new();
-            let n = self.stdout.read_line(&mut raw).await?;
-            if n == 0 {
-                return Err(anyhow!("MCP server '{}' closed stdout", self.name));
-            }
-            let raw = raw.trim();
-            if raw.is_empty() {
-                continue;
-            }
-
-            let resp: JsonRpcResponse = serde_json::from_str(raw)
-                .with_context(|| format!("Bad JSON from '{}': {}", self.name, raw))?;
-
-            // Match by id (id can be number or string in JSON-RPC)
-            let matches = match &resp.id {
-                Some(Value::Number(n)) => n.as_u64() == Some(id),
-                Some(Value::String(s)) => s.parse::<u64>().ok() == Some(id),
-                _ => false,
-            };
-
-            if matches {
-                if let Some(err) = resp.error {
-                    return Err(anyhow!("MCP error {} from '{}': {}", err.code, self.name, err.message));
+        // Read response lines until we get one matching our id (bounded by timeout)
+        let server_name = self.name.clone();
+        tokio::time::timeout(MCP_REQUEST_TIMEOUT, async {
+            loop {
+                let mut raw = String::new();
+                let n = self.stdout.read_line(&mut raw).await?;
+                if n == 0 {
+                    return Err(anyhow!("MCP server '{}' closed stdout", server_name));
                 }
-                return Ok(resp.result.unwrap_or(Value::Null));
+                let raw = raw.trim();
+                if raw.is_empty() {
+                    continue;
+                }
+
+                let resp: JsonRpcResponse = serde_json::from_str(raw)
+                    .with_context(|| format!("Bad JSON from '{}': {}", server_name, raw))?;
+
+                // Match by id (id can be number or string in JSON-RPC)
+                let matches = match &resp.id {
+                    Some(Value::Number(n)) => n.as_u64() == Some(id),
+                    Some(Value::String(s)) => s.parse::<u64>().ok() == Some(id),
+                    _ => false,
+                };
+
+                if matches {
+                    if let Some(err) = resp.error {
+                        return Err(anyhow!(
+                            "MCP error {} from '{}': {}",
+                            err.code,
+                            server_name,
+                            err.message
+                        ));
+                    }
+                    return Ok(resp.result.unwrap_or(Value::Null));
+                }
+                // Drop unmatched messages (e.g. server-sent notifications)
+                tracing::debug!("Dropping unmatched message from '{}': {}", server_name, raw);
             }
-            // Drop unmatched messages (e.g. server-sent notifications)
-            tracing::debug!("Dropping unmatched message from '{}': {}", self.name, raw);
-        }
+        })
+        .await
+        .map_err(|_| {
+            anyhow!(
+                "MCP server '{}' timed out waiting for response to '{}'",
+                self.name,
+                method
+            )
+        })?
     }
 
     async fn initialize(&mut self) -> Result<()> {
@@ -232,13 +252,64 @@ fn extract_content_text(result: &Value) -> String {
     }
 }
 
-/// Resolve ${VAR} patterns in strings from the environment.
+/// Resolve ${VAR} and $VAR patterns in strings using a single left-to-right pass
+/// (avoids prefix collisions like $HOME vs $HOME_DIR and avoids recursive expansion).
 fn resolve_env(s: &str) -> String {
-    let mut out = s.to_string();
-    for (k, v) in std::env::vars() {
-        out = out.replace(&format!("${{{}}}", k), &v);
-        out = out.replace(&format!("${}", k), &v);
+    resolve_env_with(s, |k| std::env::var(k).ok())
+}
+
+fn resolve_env_with<F>(s: &str, lookup: F) -> String
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let bytes = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+                if let Some(rel_end) = s[i + 2..].find('}') {
+                    let var_name = &s[i + 2..i + 2 + rel_end];
+                    if !var_name.is_empty()
+                        && var_name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    {
+                        if let Some(val) = lookup(var_name) {
+                            out.push_str(&val);
+                        } else {
+                            out.push_str(&s[i..=i + 2 + rel_end]);
+                        }
+                        i = i + 2 + rel_end + 1;
+                        continue;
+                    }
+                }
+            } else if i + 1 < bytes.len()
+                && (bytes[i + 1].is_ascii_alphabetic() || bytes[i + 1] == b'_')
+            {
+                let mut end = i + 2;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+                {
+                    end += 1;
+                }
+                let var_name = &s[i + 1..end];
+                if let Some(val) = lookup(var_name) {
+                    out.push_str(&val);
+                } else {
+                    out.push_str(&s[i..end]);
+                }
+                i = end;
+                continue;
+            }
+        }
+
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
     }
+
     out
 }
 
@@ -258,4 +329,41 @@ pub fn server_for_tool<'a>(
         .values()
         .find(|c| c.tools.iter().any(|t| t.name == tool_name))
         .map(|c| c.name.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_resolve_env_no_prefix_collision_or_double_expansion() {
+        let env: HashMap<&str, &str> = [
+            ("HOME", "/home/alice"),
+            ("HOME_DIR", "/custom/dir"),
+            ("FIRST", "$SECOND"),
+            ("SECOND", "expanded"),
+        ]
+        .into_iter()
+        .collect();
+
+        let lookup = |k: &str| env.get(k).map(|v| (*v).to_string());
+
+        assert_eq!(resolve_env_with("$HOME_DIR/sub", lookup), "/custom/dir/sub");
+        assert_eq!(resolve_env_with("${HOME}/sub", lookup), "/home/alice/sub");
+        // Single pass: $FIRST must NOT expand $SECOND
+        assert_eq!(resolve_env_with("$FIRST", lookup), "$SECOND");
+        // Unknown vars stay intact
+        assert_eq!(resolve_env_with("${UNKNOWN}", lookup), "${UNKNOWN}");
+    }
+
+    #[test]
+    fn test_extract_content_text_blocks() {
+        let val = json!({
+            "content": [
+                {"type": "text", "text": "hello"},
+                {"type": "resource", "resource": {"uri": "file:///a", "text": "body"}}
+            ]
+        });
+        assert_eq!(extract_content_text(&val), "hello\n[resource: file:///a]\nbody");
+    }
 }

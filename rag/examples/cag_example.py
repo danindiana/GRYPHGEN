@@ -16,9 +16,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from loguru import logger
-from cag import CAGEngine, DatabaseInterface, KVCacheStore, CacheManager
-from common.utils import setup_logging
+
+from cag import CAGEngine, DatabaseInterface, KVCacheStore
 from common.gpu_utils import optimize_for_rtx4080
+from common.utils import setup_logging
 
 
 def example_database_setup():
@@ -175,7 +176,7 @@ def example_end_to_end():
 
     # Statistics
     stats = engine.get_statistics()
-    logger.info(f"\nEngine statistics:")
+    logger.info("\nEngine statistics:")
     for key, value in stats.items():
         logger.info(f"  {key}: {value}")
 
@@ -205,7 +206,7 @@ def example_batch_generation():
         try:
             results = engine.batch_generate(questions, cache_name="all_docs")
 
-            for i, (question, result) in enumerate(zip(questions, results), 1):
+            for i, (question, result) in enumerate(zip(questions, results, strict=True), 1):
                 logger.info(f"\n{i}. Q: {question}")
                 logger.info(f"   A: {result['answer'][:150]}...")
 

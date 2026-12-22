@@ -1,6 +1,5 @@
 """Unit tests for agent tool implementations and dispatch."""
 
-import asyncio
 import tempfile
 from pathlib import Path
 
@@ -221,7 +220,7 @@ class TestRunShell:
     async def test_run_shell_git_status(self, workspace):
         """Execute allowed git command."""
         # Initialize a git repo first
-        init_result = await run_shell(workspace, "git init")
+        await run_shell(workspace, "git init")
         # Git status should work after init
         result = await run_shell(workspace, "git status")
         # Just verify we got output (format varies by git version)
@@ -246,7 +245,9 @@ class TestRunShell:
     @pytest.mark.asyncio
     async def test_run_shell_timeout(self, workspace):
         """Command timeout enforcement."""
-        result = await run_shell(workspace, "python3 -c 'import time; time.sleep(60)'")
+        result = await run_shell(
+            workspace, "python3 -c 'import time; time.sleep(60)'", timeout=1
+        )
         assert "timed out" in result or "ERROR" in result
 
     @pytest.mark.asyncio

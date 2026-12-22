@@ -5,19 +5,21 @@ Provides logging setup, model loading, embedding computation, and other
 shared functionality.
 """
 
+import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
-import torch
+from typing import Any
+
 import numpy as np
+import torch
 from loguru import logger
 from sentence_transformers import SentenceTransformer
-from transformers import AutoModel, AutoTokenizer, AutoModelForCausalLM
+from transformers import AutoModel, AutoModelForCausalLM, AutoTokenizer
 
 
 def setup_logging(
     level: str = "INFO",
-    log_file: Optional[Path] = None,
+    log_file: Path | None = None,
     rotation: str = "100 MB"
 ) -> None:
     """
@@ -62,7 +64,7 @@ def setup_logging(
 def load_model(
     model_name: str,
     model_type: str = "embedding",
-    device: Optional[torch.device] = None,
+    device: torch.device | None = None,
     use_gpu: bool = True
 ) -> Any:
     """
@@ -120,7 +122,7 @@ def load_model(
 
 
 def get_embeddings(
-    texts: Union[str, List[str]],
+    texts: str | list[str],
     model: SentenceTransformer,
     batch_size: int = 32,
     normalize: bool = True,
@@ -229,7 +231,7 @@ def chunk_text(
     chunk_size: int = 512,
     chunk_overlap: int = 50,
     separator: str = " "
-) -> List[str]:
+) -> list[str]:
     """
     Split text into chunks with overlap.
 
@@ -290,7 +292,7 @@ def chunk_text(
 def save_embeddings(
     embeddings: np.ndarray,
     file_path: Path,
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 ) -> None:
     """
     Save embeddings to file with optional metadata.
@@ -307,14 +309,18 @@ def save_embeddings(
     if metadata is None:
         np.savez_compressed(file_path, embeddings=embeddings)
     else:
-        np.savez_compressed(file_path, embeddings=embeddings, metadata=metadata)
+        np.savez_compressed(
+            file_path,
+            embeddings=embeddings,
+            metadata_json=np.array(json.dumps(metadata)),
+        )
 
     logger.info(f"Saved embeddings to {file_path}")
 
 
-def load_embeddings(file_path: Path) -> Dict[str, Any]:
+def load_embeddings(file_path: Path) -> dict[str, Any]:
     """
-    Load embeddings from file.
+    Load embeddings from file without unsafe pickle deserialization.
 
     Args:
         file_path: Path to embeddings file (.npz)
@@ -326,11 +332,10 @@ def load_embeddings(file_path: Path) -> Dict[str, Any]:
         >>> data = load_embeddings(Path("embeddings.npz"))
         >>> print(data['embeddings'].shape)
     """
-    data = np.load(file_path, allow_pickle=True)
-    result = {"embeddings": data["embeddings"]}
-
-    if "metadata" in data:
-        result["metadata"] = data["metadata"].item()
+    with np.load(file_path, allow_pickle=False) as data:
+        result: dict[str, Any] = {"embeddings": data["embeddings"]}
+        if "metadata_json" in data:
+            result["metadata"] = json.loads(str(data["metadata_json"].item()))
 
     logger.info(f"Loaded embeddings from {file_path}")
     return result

@@ -163,8 +163,11 @@ pub const MENU_ITEMS: &[&str] = &[
 
 impl App {
     pub fn new() -> Self {
+        Self::with_config(load_config())
+    }
+
+    pub fn with_config(config: Config) -> Self {
         let (tx, rx) = mpsc::sync_channel(4);
-        let config = load_config();
         let mut list_state = ListState::default();
         list_state.select(Some(0));
         App {
@@ -194,13 +197,10 @@ impl App {
                 self.screen = Screen::MainMenu;
             }
             ApiResult::Health(Err(e)) => {
-                let underlying = Box::new(Screen::MainMenu);
                 self.screen = Screen::ErrorOverlay {
                     message: format!("Health check failed:\n{}", e),
-                    underlying,
+                    underlying: Box::new(Screen::MainMenu),
                 };
-                // Still go to main menu so user can try demos
-                self.screen = Screen::MainMenu;
             }
             ApiResult::Gen(item, Ok((output, meta)))
             | ApiResult::Agent(item, Ok((output, meta)))
@@ -278,7 +278,7 @@ impl App {
                 self.screen = Screen::MainMenu;
             }
             Screen::ErrorOverlay { .. } => {
-                // Dismissed via on_escape
+                self.screen = Screen::MainMenu;
             }
             _ => {}
         }
@@ -392,11 +392,7 @@ impl App {
                                     let elapsed = step.elapsed_s.map(|e| format!("  ({:.2}s)", e)).unwrap_or_default();
                                     out.push_str(&format!("─── step {} · {}{} ───\n", step.step.unwrap_or(0), tool, elapsed));
                                     if let Some(res) = &step.result {
-                                        let truncated = if res.len() > 300 {
-                                            format!("{}…", &res[..300])
-                                        } else {
-                                            res.clone()
-                                        };
+                                        let truncated = truncate_chars(res, 300);
                                         out.push_str(&truncated);
                                         out.push('\n');
                                     }
@@ -452,5 +448,65 @@ impl App {
                 });
             }
         }
+    }
+}
+
+pub fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let mut chars = s.chars();
+    let prefix: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{}…", prefix)
+    } else {
+        prefix
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_truncate_chars_utf8_safe() {
+        let emoji_str = "🔥".repeat(305);
+        let t = truncate_chars(&emoji_str, 300);
+        assert_eq!(t.chars().count(), 301);
+        assert!(t.ends_with('…'));
+
+        let short = "hello — world";
+        assert_eq!(truncate_chars(short, 300), short);
+    }
+
+    #[test]
+    fn test_welcome_to_api_key_when_unconfigured() {
+        let mut app = App::with_config(Config::default());
+        assert!(matches!(app.screen, Screen::Welcome));
+        app.on_enter();
+        assert!(matches!(app.screen, Screen::SetApiKey));
+    }
+
+    #[test]
+    fn test_main_menu_navigation_and_bounds() {
+        let mut app = App::with_config(Config::default());
+        app.screen = Screen::MainMenu;
+        for _ in 0..20 {
+            app.on_down();
+        }
+        assert_eq!(app.list_state.selected(), Some(MENU_ITEMS.len() - 1));
+        app.on_enter();
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn test_error_overlay_dismissed_by_enter_and_escape() {
+        let mut app = App::with_config(Config::default());
+        app.handle_api_result(ApiResult::Health(Err("connection refused".into())));
+        assert!(matches!(app.screen, Screen::ErrorOverlay { .. }));
+        app.on_enter();
+        assert!(matches!(app.screen, Screen::MainMenu));
+
+        app.handle_api_result(ApiResult::Health(Err("timeout".into())));
+        assert!(matches!(app.screen, Screen::ErrorOverlay { .. }));
+        app.on_escape();
+        assert!(matches!(app.screen, Screen::MainMenu));
     }
 }

@@ -1,4 +1,11 @@
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+use crate::config::validate_api_url;
+
+const DEFAULT_SHORT_TIMEOUT: Duration = Duration::from_secs(15);
+const DEFAULT_GEN_TIMEOUT: Duration = Duration::from_secs(300);
+const DEFAULT_AGENT_TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Serialize)]
 struct GenPayload<'a> {
@@ -55,16 +62,12 @@ struct SearchResponse {
     results: Vec<SearchResult>,
 }
 
-#[derive(Debug, Deserialize)]
-struct HealthResponse {
-    status: String,
-    service: Option<String>,
-}
-
 pub fn health_check(base_url: &str) -> Result<String, String> {
+    validate_api_url(base_url)?;
     let url = format!("{}/health", base_url.trim_end_matches('/'));
     let resp = ureq::get(&url)
         .set("User-Agent", "gryphgen-wizard/0.1")
+        .timeout(DEFAULT_SHORT_TIMEOUT)
         .call()
         .map_err(|e| e.to_string())?;
     let body: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
@@ -76,7 +79,7 @@ pub fn health_check(base_url: &str) -> Result<String, String> {
         .get("service")
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    Ok(format!("{} {}", status, service))
+    Ok(format!("{} {}", status, service).trim().to_string())
 }
 
 pub fn generate(
@@ -85,6 +88,7 @@ pub fn generate(
     prompt: &str,
     reasoning_effort: Option<&str>,
 ) -> Result<GenResponse, String> {
+    validate_api_url(base_url)?;
     let url = format!(
         "{}/api/v1/code/generate",
         base_url.trim_end_matches('/')
@@ -101,12 +105,14 @@ pub fn generate(
         .set("Content-Type", "application/json")
         .set("X-API-Key", key)
         .set("User-Agent", "gryphgen-wizard/0.1")
+        .timeout(DEFAULT_GEN_TIMEOUT)
         .send_json(ureq::json!(payload))
         .map_err(|e| format!("{}", e))?;
     resp.into_json::<GenResponse>().map_err(|e| e.to_string())
 }
 
 pub fn agent_run(base_url: &str, key: &str, task: &str) -> Result<AgentResponse, String> {
+    validate_api_url(base_url)?;
     let url = format!("{}/api/v1/agent/run", base_url.trim_end_matches('/'));
     let payload = AgentPayload {
         task,
@@ -116,13 +122,14 @@ pub fn agent_run(base_url: &str, key: &str, task: &str) -> Result<AgentResponse,
         .set("Content-Type", "application/json")
         .set("X-API-Key", key)
         .set("User-Agent", "gryphgen-wizard/0.1")
-        .timeout(std::time::Duration::from_secs(600))
+        .timeout(DEFAULT_AGENT_TIMEOUT)
         .send_json(ureq::json!(payload))
         .map_err(|e| format!("{}", e))?;
     resp.into_json::<AgentResponse>().map_err(|e| e.to_string())
 }
 
 pub fn search(base_url: &str, key: &str, query: &str) -> Result<Vec<SearchResult>, String> {
+    validate_api_url(base_url)?;
     let url = format!(
         "{}/api/v1/tools/search?q={}&max_results=5",
         base_url.trim_end_matches('/'),
@@ -131,6 +138,7 @@ pub fn search(base_url: &str, key: &str, query: &str) -> Result<Vec<SearchResult
     let resp = ureq::get(&url)
         .set("X-API-Key", key)
         .set("User-Agent", "gryphgen-wizard/0.1")
+        .timeout(DEFAULT_SHORT_TIMEOUT)
         .call()
         .map_err(|e| e.to_string())?;
     let body: SearchResponse = resp.into_json().map_err(|e| e.to_string())?;
@@ -165,5 +173,26 @@ fn hex_char(n: u8) -> char {
         (b'0' + n) as char
     } else {
         (b'a' + n - 10) as char
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_urlencoding_ascii_and_utf8() {
+        assert_eq!(urlencoding("hello world"), "hello+world");
+        assert_eq!(urlencoding("a&b=c/d?e"), "a%26b%3dc%2fd%3fe");
+        assert_eq!(urlencoding("safe_123-foo.bar~"), "safe_123-foo.bar~");
+        assert_eq!(urlencoding("café"), "caf%c3%a9");
+    }
+
+    #[test]
+    fn test_invalid_url_rejected_before_network() {
+        assert!(health_check("file:///etc/passwd").is_err());
+        assert!(generate("ftp://evil.example", "k", "p", None).is_err());
+        assert!(agent_run("not-a-url", "k", "task").is_err());
+        assert!(search("gopher://example.com", "k", "q").is_err());
     }
 }

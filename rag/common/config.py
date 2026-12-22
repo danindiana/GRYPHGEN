@@ -6,10 +6,10 @@ Optimized for NVIDIA RTX 4080 16GB.
 """
 
 from pathlib import Path
-from typing import Any, Dict, Optional
-from pydantic import BaseModel, Field, field_validator
+
 import yaml
 from loguru import logger
+from pydantic import BaseModel, Field, field_validator
 
 
 class GPUConfig(BaseModel):
@@ -63,7 +63,7 @@ class SimGRAGConfig(BaseModel):
         default="llama3",
         description="LLM model for pattern generation"
     )
-    kg_path: Optional[str] = Field(
+    kg_path: str | None = Field(
         default=None,
         description="Path to knowledge graph file"
     )
@@ -121,7 +121,7 @@ class Config(BaseModel):
     random_seed: int = Field(default=42, description="Random seed for reproducibility")
 
 
-def load_config(config_path: Optional[Path] = None) -> Config:
+def load_config(config_path: Path | None = None) -> Config:
     """
     Load configuration from YAML file or use defaults.
 
@@ -141,8 +141,8 @@ def load_config(config_path: Optional[Path] = None) -> Config:
         return Config()
 
     try:
-        with open(config_path, 'r') as f:
-            config_dict = yaml.safe_load(f)
+        with open(config_path) as f:
+            config_dict = yaml.safe_load(f) or {}
 
         config = Config(**config_dict)
         logger.info(f"Loaded configuration from {config_path}")

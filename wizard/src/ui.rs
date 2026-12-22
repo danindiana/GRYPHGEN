@@ -77,11 +77,7 @@ pub fn render(frame: &mut Frame, app: &App) {
 }
 
 fn render_header(frame: &mut Frame, area: Rect, app: &App) {
-    let url_display = if app.config.effective_url().len() > 30 {
-        app.config.effective_url().to_string()
-    } else {
-        app.config.effective_url().to_string()
-    };
+    let url_display = app.config.effective_url().to_string();
     let title = format!(
         " GRYPHGEN Wizard  {}  v0.1 ",
         if app.config.is_configured() { "✓" } else { "○" }
@@ -478,17 +474,7 @@ fn render_show_config(frame: &mut Frame, area: Rect, app: &App) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let key_display = if app.config.api_key.len() > 8 {
-        format!(
-            "{}…{}",
-            &app.config.api_key[..4],
-            &app.config.api_key[app.config.api_key.len() - 4..]
-        )
-    } else if app.config.api_key.is_empty() {
-        "(not set)".to_string()
-    } else {
-        "****".to_string()
-    };
+    let key_display = redact_api_key(&app.config.api_key);
 
     let lines = vec![
         Line::from(""),
@@ -547,4 +533,37 @@ fn render_error_popup(frame: &mut Frame, area: Rect, message: &str) {
             .wrap(Wrap { trim: false }),
         inner,
     );
+}
+
+fn redact_api_key(api_key: &str) -> String {
+    let chars: Vec<char> = api_key.chars().collect();
+    if chars.is_empty() {
+        "(not set)".to_string()
+    } else if chars.len() > 8 {
+        let head: String = chars[..4].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("{}…{}", head, tail)
+    } else {
+        "****".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_redact_api_key_ascii_and_utf8() {
+        assert_eq!(redact_api_key(""), "(not set)");
+        assert_eq!(redact_api_key("short"), "****");
+        assert_eq!(redact_api_key("grug_1234567890abcd"), "grug…abcd");
+        // Multi-byte UTF-8 must not panic
+        assert_eq!(redact_api_key("🔑🔑🔑🔑middle🔐🔐🔐🔐"), "🔑🔑🔑🔑…🔐🔐🔐🔐");
+    }
+
+    #[test]
+    fn test_spinner_frame_wraps() {
+        assert_eq!(spinner_frame(0), SPINNER[0]);
+        assert_eq!(spinner_frame(30), SPINNER[0]);
+    }
 }

@@ -2,13 +2,9 @@
 
 import asyncio
 import sys
-from pathlib import Path
-from typing import Optional
 
 import click
-from loguru import logger
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.panel import Panel
 from rich.prompt import Confirm, Prompt
 from rich.syntax import Syntax
@@ -19,7 +15,6 @@ from shellgenie.core import ShellGenieCore
 from shellgenie.models import AppConfig, ModelBackend, ModelConfig, SecurityLevel
 from shellgenie.utils import (
     check_dependencies,
-    check_gpu_available,
     get_gpu_info,
     get_system_info,
     setup_logging,
@@ -30,7 +25,7 @@ console = Console()
 
 def print_banner() -> None:
     """Print ShellGenie banner."""
-    banner = """
+    banner = f"""
     ╔═══════════════════════════════════════════════════╗
     ║                                                   ║
     ║      ███████╗██╗  ██╗███████╗██╗     ██╗         ║
@@ -48,9 +43,9 @@ def print_banner() -> None:
     ║         ╚═════╝ ╚══════╝╚═╝  ╚═══╝╚═╝╚══════╝    ║
     ║                                                   ║
     ║           AI-Powered Bash Assistant              ║
-    ║                 v{version}                      ║
+    ║                 v{__version__}                      ║
     ╚═══════════════════════════════════════════════════╝
-    """.format(version=__version__)
+    """
     console.print(banner, style="bold cyan")
 
 
@@ -220,10 +215,7 @@ def interactive(model: str, backend: str, security: str) -> None:
                 continue
 
             # Process request
-            async def process():
-                return await core.process_request(prompt_text)
-
-            response, _ = asyncio.run(process())
+            response, _ = asyncio.run(core.process_request(prompt_text))
 
             # Display response
             if not response.command:
@@ -407,11 +399,10 @@ def test_model(model_name: str, backend: str) -> None:
         console.print(f"[dim]Test prompt: {test_prompt}[/dim]\n")
 
         async def test():
-            return await core.generate_command(
-                from shellgenie.models import CommandRequest
-                request = CommandRequest(prompt=test_prompt)
-                return await core.generate_command(request)
-            )
+            from shellgenie.models import CommandRequest
+
+            request = CommandRequest(prompt=test_prompt)
+            return await core.generate_command(request)
 
         response = asyncio.run(test())
 

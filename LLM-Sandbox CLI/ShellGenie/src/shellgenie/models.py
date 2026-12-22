@@ -1,9 +1,9 @@
 """Data models for ShellGenie using Pydantic."""
 
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ModelBackend(str, Enum):
@@ -32,13 +32,13 @@ class ModelConfig(BaseModel):
     model_name: str = Field(
         default="llama3.2", description="Model name or path"
     )
-    model_path: Optional[str] = Field(
+    model_path: str | None = Field(
         default=None, description="Path to model file (for llama.cpp)"
     )
     api_base: str = Field(
         default="http://localhost:11434", description="API base URL for Ollama/OpenAI-compatible"
     )
-    api_key: Optional[str] = Field(
+    api_key: str | None = Field(
         default=None, description="API key if required"
     )
     temperature: float = Field(
@@ -60,18 +60,17 @@ class ModelConfig(BaseModel):
         default=512, ge=1, le=2048, description="Batch size for prompt processing"
     )
 
-    class Config:
-        use_enum_values = True
+    model_config = ConfigDict(use_enum_values=True)
 
 
 class CommandRequest(BaseModel):
     """Request to generate a bash command from natural language."""
 
     prompt: str = Field(..., min_length=1, description="Natural language prompt")
-    context: Optional[Dict[str, Any]] = Field(
+    context: dict[str, Any] | None = Field(
         default=None, description="Additional context (cwd, env vars, etc.)"
     )
-    history: Optional[List[str]] = Field(
+    history: list[str] | None = Field(
         default=None, description="Command history for context"
     )
     require_confirmation: bool = Field(
@@ -83,16 +82,16 @@ class CommandResponse(BaseModel):
     """Response containing the generated bash command."""
 
     command: str = Field(..., description="Generated bash command")
-    explanation: Optional[str] = Field(
+    explanation: str | None = Field(
         default=None, description="Explanation of what the command does"
     )
     risk_level: str = Field(
         default="low", description="Risk assessment: low, medium, high, critical"
     )
-    warnings: List[str] = Field(
+    warnings: list[str] = Field(
         default_factory=list, description="Security warnings"
     )
-    alternatives: List[str] = Field(
+    alternatives: list[str] = Field(
         default_factory=list, description="Alternative safer commands"
     )
     confidence: float = Field(
@@ -121,9 +120,9 @@ class SystemInfo(BaseModel):
     user: str
     hostname: str
     gpu_available: bool
-    gpu_name: Optional[str] = None
-    gpu_memory: Optional[int] = None
-    cuda_version: Optional[str] = None
+    gpu_name: str | None = None
+    gpu_memory: int | None = None
+    cuda_version: str | None = None
 
 
 class AppConfig(BaseModel):
@@ -138,7 +137,7 @@ class AppConfig(BaseModel):
     log_level: str = Field(
         default="INFO", description="Logging level"
     )
-    log_file: Optional[str] = Field(
+    log_file: str | None = Field(
         default=None, description="Log file path"
     )
     history_file: str = Field(
@@ -163,5 +162,4 @@ class AppConfig(BaseModel):
             raise ValueError(f"Invalid log level. Must be one of {valid_levels}")
         return v.upper()
 
-    class Config:
-        use_enum_values = True
+    model_config = ConfigDict(use_enum_values=True)

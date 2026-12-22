@@ -4,8 +4,9 @@ Setup script for GRYPHGEN RAG package.
 Modern implementation of SimGRAG and CAG.
 """
 
-from setuptools import setup, find_packages
 from pathlib import Path
+
+from setuptools import find_packages, setup
 
 # Read the contents of README file
 this_directory = Path(__file__).parent

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 import yaml
 from pydantic import BaseModel, Field
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class GPUConfig(BaseModel):
@@ -80,11 +80,12 @@ class GryphgenSettings(BaseSettings):
     logs_dir: Path = Path("./logs")
     cache_dir: Path = Path("./cache")
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
-        env_prefix = "GRYPHGEN_"
-        case_sensitive = False
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="GRYPHGEN_",
+        case_sensitive=False,
+    )
 
 
 def load_config(config_path: Optional[str] = None) -> Dict[str, Any]:
@@ -96,20 +97,18 @@ def load_config(config_path: Optional[str] = None) -> Dict[str, Any]:
     Returns:
         Configuration dictionary
     """
-    # Start with default settings
-    settings = GryphgenSettings()
-
     # Load from YAML if provided
+    yaml_config: Dict[str, Any] = {}
     if config_path:
         config_file = Path(config_path)
         if config_file.exists():
             with open(config_file, 'r') as f:
-                yaml_config = yaml.safe_load(f)
-                if yaml_config:
-                    # Update settings with YAML values
-                    for key, value in yaml_config.items():
-                        if hasattr(settings, key):
-                            setattr(settings, key, value)
+                loaded = yaml.safe_load(f)
+                if isinstance(loaded, dict):
+                    yaml_config = loaded
+
+    # Validate YAML values through Pydantic so nested models and Paths are coerced
+    settings = GryphgenSettings(**yaml_config) if yaml_config else GryphgenSettings()
 
     # Create necessary directories
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -138,6 +137,7 @@ def save_config(config: Dict[str, Any], output_path: str):
 
     with open(output_file, 'w') as f:
         yaml.dump(config, f, default_flow_style=False, sort_keys=False)
+    os.chmod(output_file, 0o600)
 
 
 def get_default_config() -> Dict[str, Any]:

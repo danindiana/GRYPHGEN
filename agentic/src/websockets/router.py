@@ -3,7 +3,7 @@
 import logging
 from typing import Dict, Any
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, Query
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
 
 from .manager import get_connection_manager
 from ..auth.jwt_handler import verify_token

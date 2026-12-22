@@ -1,7 +1,7 @@
 """Logging configuration for agentic services."""
 
 import sys
-from typing import Any, Dict
+from typing import Any
 
 from loguru import logger
 

@@ -1,11 +1,12 @@
 """Tests for CAG components."""
 
-import pytest
-from pathlib import Path
-import tempfile
 import shutil
+import tempfile
+from pathlib import Path
 
-from cag.db_interface import DatabaseInterface, Document
+import pytest
+
+from cag.db_interface import DatabaseInterface
 
 
 @pytest.fixture

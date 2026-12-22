@@ -6,7 +6,7 @@ and optimization algorithms.
 """
 
 import asyncio
-from typing import Dict, List, Optional, Any, Set, Tuple
+from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime
 from dataclasses import dataclass
 from enum import Enum
@@ -60,7 +60,7 @@ class Scheduler:
         """
         self.config = config
         self.tasks: Dict[str, Task] = {}
-        self.rag: Optional[nx.DiGraph] = None  # Resource Allocation Graph
+        self.rag: nx.DiGraph = nx.DiGraph()  # Resource Allocation Graph
         self.is_running = False
 
     async def initialize(self):
@@ -119,24 +119,40 @@ class Scheduler:
                 "error": f"Task {task_id} already exists"
             }
 
+        dep_list = list(dependencies or [])
+        if task_id in dep_list:
+            return {
+                "success": False,
+                "error": f"Task {task_id} cannot depend on itself"
+            }
+
         task = Task(
             id=task_id,
             name=name,
             priority=priority,
             resources_required=resources_required,
-            dependencies=dependencies or [],
+            dependencies=dep_list,
             estimated_duration=estimated_duration,
             state=TaskState.PENDING,
             metadata=metadata or {}
         )
 
-        self.tasks[task_id] = task
-
-        # Add to RAG
+        # Add to RAG and verify no cycle is introduced
         self.rag.add_node(task_id, task=task)
+        added_edges = []
         for dep_id in task.dependencies:
-            if dep_id in self.tasks:
-                self.rag.add_edge(dep_id, task_id)
+            self.rag.add_edge(dep_id, task_id)
+            added_edges.append((dep_id, task_id))
+
+        if not nx.is_directed_acyclic_graph(self.rag):
+            self.rag.remove_edges_from(added_edges)
+            self.rag.remove_node(task_id)
+            return {
+                "success": False,
+                "error": f"Adding task {task_id} would create a dependency cycle"
+            }
+
+        self.tasks[task_id] = task
 
         logger.info(f"Task {task_id} submitted with priority {priority.name}")
 
@@ -180,11 +196,10 @@ class Scheduler:
             if task.state != TaskState.PENDING:
                 continue
 
-            # Check if all dependencies are completed
+            # Check if all dependencies exist and are completed
             dependencies_met = all(
-                self.tasks[dep_id].state == TaskState.COMPLETED
+                dep_id in self.tasks and self.tasks[dep_id].state == TaskState.COMPLETED
                 for dep_id in task.dependencies
-                if dep_id in self.tasks
             )
 
             if dependencies_met:
@@ -344,6 +359,9 @@ class Scheduler:
         dot_lines.append("  rankdir=LR;")
         dot_lines.append("  node [shape=box];")
 
+        def _dot_escape(val: str) -> str:
+            return val.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
         # Add nodes
         for node_id in self.rag.nodes():
             task = self.tasks.get(node_id)
@@ -357,13 +375,15 @@ class Scheduler:
                     TaskState.CANCELLED: "orange",
                 }.get(task.state, "white")
 
+                safe_id = _dot_escape(str(node_id))
+                safe_name = _dot_escape(task.name)
                 dot_lines.append(
-                    f'  "{node_id}" [label="{task.name}\\n{task.state.value}" fillcolor="{color}" style=filled];'
+                    f'  "{safe_id}" [label="{safe_name}\\n{task.state.value}" fillcolor="{color}" style=filled];'
                 )
 
         # Add edges
         for edge in self.rag.edges():
-            dot_lines.append(f'  "{edge[0]}" -> "{edge[1]}";')
+            dot_lines.append(f'  "{_dot_escape(str(edge[0]))}" -> "{_dot_escape(str(edge[1]))}";')
 
         dot_lines.append("}")
 

@@ -1,17 +1,19 @@
 """Main API Gateway application."""
 
+import importlib
 import time
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI, Request, Security
+from fastapi import FastAPI, Query, Request, Security
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from ..auth.api_keys import extract_key_from_headers, key_fingerprint
+from ..auth.api_keys import extract_key_from_headers, key_fingerprint, require_api_key
 from ..common.config import get_settings
 from ..common.logger import get_logger, setup_logging
+from ..services.code_generation import router as code_generation_router
 
 # Setup logging
 setup_logging()
@@ -44,11 +46,11 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Add CORS middleware
+# Add CORS middleware (never combine allow_credentials=True with wildcard '*')
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
-    allow_credentials=True,
+    allow_origins=["*"],  # Configure explicit origins for credentialed production requests
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -108,17 +110,13 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 
 
 # Core routers — always loaded
-from ..services.code_generation import router as code_generation_router
-from ..services.agent import router as agent_service_module
-from ..auth.api_keys import require_api_key
-
 app.include_router(code_generation_router, prefix="/api/v1/code", tags=["Code Generation"])
 
 
 @app.get("/api/v1/tools/search", tags=["Tools"])
 async def web_search(
     q: str,
-    max_results: int = 5,
+    max_results: int = Query(default=5, ge=1, le=20),
     api_key: str = Security(require_api_key),
 ) -> dict:
     """Search DuckDuckGo and return results. No extra API key required."""
@@ -140,8 +138,6 @@ _optional_routers = [
     ("..services.collaboration", "router", "/api/v1/collaboration", "Collaboration"),
     ("..services.self_improvement", "router", "/api/v1/improve", "Self-Improvement"),
 ]
-
-import importlib
 
 for _mod, _attr, _prefix, _tag in _optional_routers:
     try:

@@ -1,6 +1,6 @@
 """Authentication dependencies for FastAPI."""
 
-from typing import Optional, List
+from typing import List
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 

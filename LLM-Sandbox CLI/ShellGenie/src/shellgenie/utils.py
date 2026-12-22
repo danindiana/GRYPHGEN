@@ -5,9 +5,7 @@ import platform
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
-import psutil
 from loguru import logger
 
 from shellgenie.models import ExecutionResult, SystemInfo
@@ -65,8 +63,8 @@ def get_system_info() -> SystemInfo:
 def execute_command(
     command: str,
     timeout: int = 300,
-    env: Optional[Dict[str, str]] = None,
-    cwd: Optional[str] = None,
+    env: dict[str, str] | None = None,
+    cwd: str | None = None,
 ) -> ExecutionResult:
     """Execute a bash command and capture output.
 
@@ -110,7 +108,7 @@ def execute_command(
         return ExecutionResult(
             command=command,
             stdout="",
-            stderr=f"Command timed out after {timeout} seconds",
+            stderr=f"Command timeout: timed out after {timeout} seconds",
             return_code=-1,
             execution_time=execution_time,
             success=False,
@@ -128,7 +126,7 @@ def execute_command(
         )
 
 
-def load_command_history(history_file: str, max_entries: int = 100) -> List[str]:
+def load_command_history(history_file: str, max_entries: int = 100) -> list[str]:
     """Load command history from file.
 
     Args:
@@ -144,7 +142,7 @@ def load_command_history(history_file: str, max_entries: int = 100) -> List[str]
         return []
 
     try:
-        with open(history_path, "r") as f:
+        with open(history_path) as f:
             lines = f.readlines()
             return [line.strip() for line in lines[-max_entries:] if line.strip()]
     except Exception as e:
@@ -195,7 +193,7 @@ def check_ollama_running() -> bool:
         return False
 
 
-def check_gpu_available() -> Tuple[bool, Optional[str]]:
+def check_gpu_available() -> tuple[bool, str | None]:
     """Check if GPU is available and get info.
 
     Returns:
@@ -231,7 +229,7 @@ def format_bytes(bytes: int) -> str:
     return f"{bytes:.1f} PB"
 
 
-def get_gpu_info() -> Dict[str, any]:
+def get_gpu_info() -> dict[str, any]:
     """Get detailed GPU information.
 
     Returns:
@@ -285,7 +283,7 @@ def get_gpu_info() -> Dict[str, any]:
         }
 
 
-def setup_logging(log_level: str = "INFO", log_file: Optional[str] = None) -> None:
+def setup_logging(log_level: str = "INFO", log_file: str | None = None) -> None:
     """Setup logging configuration.
 
     Args:
@@ -317,7 +315,7 @@ def setup_logging(log_level: str = "INFO", log_file: Optional[str] = None) -> No
         )
 
 
-def check_dependencies() -> Dict[str, bool]:
+def check_dependencies() -> dict[str, bool]:
     """Check if required dependencies are installed.
 
     Returns:
@@ -329,11 +327,9 @@ def check_dependencies() -> Dict[str, bool]:
     deps["ollama"] = check_ollama_running()
 
     # Check GPU libraries
-    try:
-        import pynvml
-        deps["pynvml"] = True
-    except ImportError:
-        deps["pynvml"] = False
+    import importlib.util
+
+    deps["pynvml"] = importlib.util.find_spec("pynvml") is not None
 
     try:
         import torch
@@ -344,19 +340,15 @@ def check_dependencies() -> Dict[str, bool]:
         deps["cuda"] = False
 
     # Check llama-cpp-python
-    try:
-        import llama_cpp
-        deps["llama_cpp"] = True
-    except ImportError:
-        deps["llama_cpp"] = False
+    deps["llama_cpp"] = importlib.util.find_spec("llama_cpp") is not None
 
     return deps
 
 
 def create_prompt_template(
     task: str,
-    context: Optional[Dict[str, any]] = None,
-    system_info: Optional[SystemInfo] = None,
+    context: dict[str, any] | None = None,
+    system_info: SystemInfo | None = None,
 ) -> str:
     """Create a prompt template for the LLM.
 

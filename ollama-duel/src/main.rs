@@ -39,9 +39,9 @@ struct Cli {
     #[arg(short = 'C', long)]
     critic: Option<String>,
 
-    /// Ollama base URL
-    #[arg(long, default_value = "http://localhost:11434")]
-    ollama: String,
+    /// Ollama base URL (overrides config file when specified)
+    #[arg(long)]
+    ollama: Option<String>,
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -59,7 +59,10 @@ async fn main() -> Result<()> {
     // CLI overrides
     if let Some(a) = cli.actor { cfg.actor.model = a; }
     if let Some(c) = cli.critic { cfg.critic.model = c; }
-    cfg.ollama.base_url = cli.ollama;
+    if let Some(o) = cli.ollama {
+        config::validate_ollama_url(&o)?;
+        cfg.ollama.base_url = o;
+    }
 
     let cfg = Arc::new(cfg);
 

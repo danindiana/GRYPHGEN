@@ -5,15 +5,20 @@ Provides end-to-end functionality for retrieval-free generation using
 preloaded document contexts and KV caching.
 """
 
-from typing import List, Optional, Dict, Any
 from pathlib import Path
-import ollama
+from typing import Any
+
 from loguru import logger
 
-from .db_interface import DatabaseInterface, Document
-from .kv_cache import KVCacheStore, CacheManager
 from common.config import CAGConfig
-from common.utils import chunk_text
+
+from .db_interface import DatabaseInterface, Document
+from .kv_cache import CacheManager, KVCacheStore
+
+try:
+    import ollama
+except ImportError:
+    ollama = None  # type: ignore[assignment]
 
 
 class CAGEngine:
@@ -30,7 +35,7 @@ class CAGEngine:
         self,
         db_path: Path,
         cache_dir: Path,
-        config: Optional[CAGConfig] = None
+        config: CAGConfig | None = None
     ):
         """
         Initialize CAG engine.
@@ -70,11 +75,11 @@ class CAGEngine:
 
     def add_documents(
         self,
-        documents: List[str],
-        metadata_list: Optional[List[Dict[str, Any]]] = None,
+        documents: list[str],
+        metadata_list: list[dict[str, Any]] | None = None,
         preload_cache: bool = True,
         cache_name: str = "default"
-    ) -> List[int]:
+    ) -> list[int]:
         """
         Add documents to database and optionally preload into cache.
 
@@ -98,7 +103,7 @@ class CAGEngine:
         if metadata_list is None:
             metadata_list = [None] * len(documents)
 
-        doc_tuples = list(zip(documents, metadata_list))
+        doc_tuples = list(zip(documents, metadata_list, strict=False))
 
         # Add to database
         document_ids = self.db.add_documents(doc_tuples)
@@ -120,8 +125,8 @@ class CAGEngine:
     def preload_all_documents(
         self,
         cache_name: str = "default",
-        chunk_size: Optional[int] = None,
-        max_documents: Optional[int] = None
+        chunk_size: int | None = None,
+        max_documents: int | None = None
     ) -> None:
         """
         Preload all documents from database into KV cache.
@@ -163,7 +168,7 @@ class CAGEngine:
         cache_name: str = "default",
         temperature: float = 0.3,
         max_tokens: int = 512
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Generate answer using cached context (retrieval-free).
 
@@ -228,6 +233,8 @@ Answer the question concisely based on the provided context.
 Answer:"""
 
         try:
+            if ollama is None:
+                raise RuntimeError("ollama package is not installed")
             # Generate answer using Ollama
             response = ollama.generate(
                 model=self.config.llm_model,
@@ -266,9 +273,9 @@ Answer:"""
 
     def batch_generate(
         self,
-        queries: List[str],
+        queries: list[str],
         cache_name: str = "default"
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Generate answers for multiple queries.
 
@@ -297,7 +304,7 @@ Answer:"""
         self,
         query: str,
         limit: int = 10
-    ) -> List[Document]:
+    ) -> list[Document]:
         """
         Search documents in database (for hybrid approaches).
 
@@ -313,7 +320,7 @@ Answer:"""
         """
         return self.db.search_documents(query, limit=limit)
 
-    def get_statistics(self) -> Dict[str, Any]:
+    def get_statistics(self) -> dict[str, Any]:
         """
         Get engine statistics.
 

@@ -1,11 +1,26 @@
 """Unit tests for code generation service."""
 
-import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
+
 from fastapi import status
+
+from src.llm.generator import GenerationResult
 
 
 def test_generate_code_endpoint(authed_client):
-    """Test code generation endpoint."""
+    """Test code generation endpoint (offline with mocked generator)."""
+    mock_gen = MagicMock()
+    mock_gen.generate = AsyncMock(
+        return_value=GenerationResult(
+            text="def factorial(n: int) -> int:\n    return 1 if n <= 1 else n * factorial(n - 1)",
+            model="qwen2.5-coder:7b",
+            tokens_used=42,
+            generation_time=0.12,
+            tier="fast",
+            reasoning_effort="",
+            backend_used="ollama-coder",
+        )
+    )
     request_data = {
         "prompt": "Create a Python function to calculate factorial",
         "language": "python",
@@ -13,7 +28,8 @@ def test_generate_code_endpoint(authed_client):
         "include_docs": True,
     }
 
-    response = authed_client.post("/api/v1/code/generate", json=request_data)
+    with patch("src.services.code_generation.router.get_generator", return_value=mock_gen):
+        response = authed_client.post("/api/v1/code/generate", json=request_data)
     assert response.status_code == status.HTTP_200_OK
 
     data = response.json()
@@ -24,8 +40,11 @@ def test_generate_code_endpoint(authed_client):
 
 
 def test_list_models(authed_client):
-    """Test listing available models."""
-    response = authed_client.get("/api/v1/code/models")
+    """Test listing available models (offline with mocked generator)."""
+    mock_gen = MagicMock()
+    mock_gen.list_models = AsyncMock(return_value=["thinker:deepseek-r1:14b", "coder:qwen2.5-coder:7b"])
+    with patch("src.services.code_generation.router.get_generator", return_value=mock_gen):
+        response = authed_client.get("/api/v1/code/models")
     assert response.status_code == status.HTTP_200_OK
 
     models = response.json()

@@ -1,7 +1,6 @@
 """Anthropic Claude backend with prompt caching."""
 
 import time
-from typing import Optional
 
 from ..generator import GenerationResult
 

@@ -328,12 +328,13 @@ impl App {
             }
             KeyCode::Char(c) => {
                 self.input.insert(self.cursor_pos, c);
-                self.cursor_pos += 1;
+                self.cursor_pos += c.len_utf8();
             }
             KeyCode::Backspace => {
                 if self.cursor_pos > 0 {
-                    self.cursor_pos -= 1;
-                    self.input.remove(self.cursor_pos);
+                    let prev = prev_char_boundary(&self.input, self.cursor_pos);
+                    self.input.remove(prev);
+                    self.cursor_pos = prev;
                 }
             }
             KeyCode::Delete => {
@@ -342,12 +343,10 @@ impl App {
                 }
             }
             KeyCode::Left => {
-                self.cursor_pos = self.cursor_pos.saturating_sub(1);
+                self.cursor_pos = prev_char_boundary(&self.input, self.cursor_pos);
             }
             KeyCode::Right => {
-                if self.cursor_pos < self.input.len() {
-                    self.cursor_pos += 1;
-                }
+                self.cursor_pos = next_char_boundary(&self.input, self.cursor_pos);
             }
             KeyCode::Home => self.cursor_pos = 0,
             KeyCode::End => self.cursor_pos = self.input.len(),
@@ -369,11 +368,8 @@ impl App {
         self.actor_buf.clear();
         self.critic_buf.clear();
 
-        // Add user message to conversation
-        self.conv.push(ConvItem::user(&prompt));
-        self.conv_scroll = u16::MAX; // scroll to bottom
-
-        // Build prior message history for Ollama (user/assistant only)
+        // Build prior message history BEFORE appending the new user prompt,
+        // because actor_critic::run appends `prompt` itself.
         let history: Vec<OllamaMessage> = self
             .conv
             .iter()
@@ -383,6 +379,10 @@ impl App {
                 _ => None,
             })
             .collect();
+
+        // Add user message to conversation
+        self.conv.push(ConvItem::user(&prompt));
+        self.conv_scroll = u16::MAX; // scroll to bottom
 
         let tx = self.event_tx.clone();
         let config = self.config.clone();
@@ -573,10 +573,78 @@ impl App {
     }
 }
 
-fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
+fn prev_char_boundary(s: &str, byte_idx: usize) -> usize {
+    if byte_idx == 0 {
+        return 0;
+    }
+    let mut i = byte_idx.min(s.len()) - 1;
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn next_char_boundary(s: &str, byte_idx: usize) -> usize {
+    if byte_idx >= s.len() {
+        return s.len();
+    }
+    let mut i = byte_idx + 1;
+    while i < s.len() && !s.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
+fn truncate(s: &str, max_chars: usize) -> String {
+    let total_chars = s.chars().count();
+    if total_chars <= max_chars {
         s.to_string()
     } else {
-        format!("{}…[{} chars]", &s[..max], s.len())
+        let prefix: String = s.chars().take(max_chars).collect();
+        format!("{}…[{} chars]", prefix, total_chars)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        App::new(
+            Arc::new(Config::default()),
+            Arc::new(Mutex::new(HashMap::new())),
+        )
+    }
+
+    #[test]
+    fn test_utf8_editing_does_not_panic() {
+        let mut app = test_app();
+        app.mode = InputMode::Editing;
+        for c in ['h', 'é', '🚀', '!'] {
+            app.handle_key_editing(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        assert_eq!(app.input, "hé🚀!");
+        assert_eq!(app.cursor_pos, app.input.len());
+
+        // Move left across '!' and '🚀', then backspace 'é'
+        app.handle_key_editing(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+        app.handle_key_editing(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+        assert!(app.input.is_char_boundary(app.cursor_pos));
+
+        app.handle_key_editing(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+        assert_eq!(app.input, "h🚀!");
+        assert!(app.input.is_char_boundary(app.cursor_pos));
+
+        // Delete '🚀' at cursor
+        app.handle_key_editing(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
+        assert_eq!(app.input, "h!");
+    }
+
+    #[test]
+    fn test_truncate_utf8_safe() {
+        let s = "🦀".repeat(20);
+        let out = truncate(&s, 5);
+        assert!(out.starts_with("🦀🦀🦀🦀🦀…[20 chars]"));
+        assert_eq!(truncate("short", 10), "short");
     }
 }

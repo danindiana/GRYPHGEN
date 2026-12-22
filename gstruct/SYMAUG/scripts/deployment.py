@@ -6,12 +6,19 @@ GRYPHGEN grid computing framework.
 """
 
 import asyncio
-from typing import Dict, List, Optional, Any
+from typing import Dict, Optional, Any
 from datetime import datetime
 from enum import Enum
-import docker
-from docker.errors import DockerException
 from loguru import logger
+
+try:
+    import docker
+    from docker.errors import DockerException
+    DOCKER_AVAILABLE = True
+except ImportError:
+    docker = None  # type: ignore[assignment]
+    DockerException = Exception  # type: ignore[misc,assignment]
+    DOCKER_AVAILABLE = False
 
 
 class ServiceStatus(Enum):
@@ -34,13 +41,18 @@ class DeploymentManager:
             config: Configuration dictionary
         """
         self.config = config
-        self.docker_client: Optional[docker.DockerClient] = None
+        self.docker_client: Optional[Any] = None
         self.services: Dict[str, Dict[str, Any]] = {}
         self.is_running = False
 
     async def initialize(self):
         """Initialize deployment manager."""
         logger.info("Initializing Deployment Manager...")
+
+        if not DOCKER_AVAILABLE:
+            logger.warning("Docker SDK not installed; deployment features disabled")
+            self.docker_client = None
+            return
 
         try:
             # Initialize Docker client
@@ -107,6 +119,12 @@ class DeploymentManager:
         Returns:
             Deployment result
         """
+        if replicas < 1:
+            return {
+                "success": False,
+                "error": "replicas must be at least 1"
+            }
+
         if not self.docker_client:
             return {
                 "success": False,
@@ -239,6 +257,12 @@ class DeploymentManager:
         Returns:
             Scaling result
         """
+        if replicas < 0:
+            return {
+                "success": False,
+                "error": "replicas must be non-negative"
+            }
+
         if service_id not in self.services:
             return {
                 "success": False,

@@ -93,7 +93,8 @@ impl OllamaClient {
             .timeout(std::time::Duration::from_secs(timeout_secs))
             .build()
             .expect("Failed to build HTTP client");
-        Self { base_url: base_url.into(), client }
+        let normalized = base_url.into().trim_end_matches('/').to_string();
+        Self { base_url: normalized, client }
     }
 
     /// Returns available model names.
@@ -155,50 +156,32 @@ impl OllamaClient {
 
         let mut result = ChatResult::default();
         let mut byte_stream = resp.bytes_stream();
-        let mut buf = String::new();
+        let mut buf: Vec<u8> = Vec::new();
+        let mut stream_done = false;
 
         while let Some(chunk) = byte_stream.next().await {
             let bytes = chunk.map_err(|e| anyhow!("Stream error: {}", e))?;
-            buf.push_str(&String::from_utf8_lossy(&bytes));
+            buf.extend_from_slice(&bytes);
 
-            // Process all complete newline-delimited JSON objects in the buffer
-            while let Some(pos) = buf.find('\n') {
-                let line = buf[..pos].trim().to_string();
-                buf.drain(..=pos);
-
-                if line.is_empty() {
-                    continue;
-                }
-
-                let chunk: StreamChunk = match serde_json::from_str(&line) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        tracing::warn!("Failed to parse stream chunk: {} | line: {}", e, line);
-                        continue;
-                    }
-                };
-
-                if let Some(msg) = chunk.message {
-                    // Text delta
-                    if !msg.content.is_empty() {
-                        result.content.push_str(&msg.content);
-                        let ev = if is_critic {
-                            BgEvent::CriticChunk(msg.content.clone())
-                        } else {
-                            BgEvent::ActorChunk(msg.content.clone())
-                        };
-                        let _ = tx.send(ev);
-                    }
-                    // Tool calls (usually arrive in the `done=true` chunk)
-                    if let Some(calls) = msg.tool_calls {
-                        result.tool_calls.extend(calls);
-                    }
-                }
-
-                if chunk.done {
+            // Process all complete newline-delimited JSON objects in the byte buffer
+            // (splitting on b'\n' preserves multi-byte UTF-8 sequences split across chunks)
+            while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+                let raw_line: Vec<u8> = buf.drain(..=pos).collect();
+                let line_str = String::from_utf8_lossy(&raw_line);
+                if process_ndjson_line(&line_str, &mut result, is_critic, tx) {
+                    stream_done = true;
                     break;
                 }
             }
+            if stream_done {
+                break;
+            }
+        }
+
+        // Handle any trailing JSON object without a terminating newline
+        if !stream_done && !buf.is_empty() {
+            let line_str = String::from_utf8_lossy(&buf);
+            let _ = process_ndjson_line(&line_str, &mut result, is_critic, tx);
         }
 
         Ok(result)
@@ -208,5 +191,68 @@ impl OllamaClient {
     #[allow(dead_code)]
     pub async fn ping(&self) -> bool {
         self.list_models().await.is_ok()
+    }
+}
+
+/// Parse one NDJSON stream line and update `result` / emit streaming events.
+/// Returns `true` if the chunk signalled `done: true`.
+fn process_ndjson_line(
+    raw: &str,
+    result: &mut ChatResult,
+    is_critic: bool,
+    tx: &UnboundedSender<BgEvent>,
+) -> bool {
+    let line = raw.trim();
+    if line.is_empty() {
+        return false;
+    }
+
+    let chunk: StreamChunk = match serde_json::from_str(line) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!("Failed to parse stream chunk: {} | line: {}", e, line);
+            return false;
+        }
+    };
+
+    if let Some(msg) = chunk.message {
+        if !msg.content.is_empty() {
+            result.content.push_str(&msg.content);
+            let ev = if is_critic {
+                BgEvent::CriticChunk(msg.content.clone())
+            } else {
+                BgEvent::ActorChunk(msg.content.clone())
+            };
+            let _ = tx.send(ev);
+        }
+        if let Some(calls) = msg.tool_calls {
+            result.tool_calls.extend(calls);
+        }
+    }
+
+    chunk.done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_base_url_trailing_slash_trimmed() {
+        let client = OllamaClient::new("http://localhost:11434///", 30);
+        assert_eq!(client.base_url, "http://localhost:11434");
+    }
+
+    #[test]
+    fn test_process_ndjson_line_with_utf8() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut res = ChatResult::default();
+        let line1 = r#"{"message":{"content":"héllo 🌍"},"done":false}"#;
+        let line2 = r#"{"message":{"content":"!"},"done":true}"#;
+
+        assert!(!process_ndjson_line(line1, &mut res, false, &tx));
+        assert!(process_ndjson_line(line2, &mut res, false, &tx));
+        assert_eq!(res.content, "héllo 🌍!");
+        assert!(matches!(rx.try_recv(), Ok(BgEvent::ActorChunk(s)) if s == "héllo 🌍"));
     }
 }

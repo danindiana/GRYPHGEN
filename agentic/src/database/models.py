@@ -1,7 +1,6 @@
 """SQLAlchemy database models."""
 
 from datetime import datetime
-from typing import Optional
 
 from sqlalchemy import (
     Column,
@@ -101,8 +100,8 @@ class Project(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     is_public = Column(Boolean, default=False, nullable=False)
 
-    # Metadata
-    metadata = Column(JSON, default=dict)
+    # Metadata (mapped to DB column "metadata" without colliding with Declarative Base.metadata)
+    extra_metadata = Column("metadata", JSON, default=dict)
 
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
@@ -284,8 +283,8 @@ class Feedback(Base):
     # Improvements suggested
     improvements = Column(JSON, default=list)
 
-    # Metadata
-    metadata = Column(JSON, default=dict)
+    # Metadata (mapped to DB column "metadata" without colliding with Declarative Base.metadata)
+    extra_metadata = Column("metadata", JSON, default=dict)
 
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

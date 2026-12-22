@@ -7,7 +7,8 @@ DockerSandbox executes commands inside a python:3.12-slim container with:
   - Memory capped at 256 MB, CPU at 0.5 core
   - Hard timeout via `timeout` shell command wrapper
 
-Falls back to the original whitelist-based execution if Docker is unavailable.
+Falls back to strict argv-validated execution (no shell interpolation) if Docker
+is unavailable.
 """
 
 from __future__ import annotations
@@ -20,15 +21,38 @@ from pathlib import Path
 SANDBOX_IMAGE = "python:3.12-slim"
 _SHELL_TIMEOUT = 30
 
-# Whitelist kept for the fallback path (Docker unavailable)
-_SHELL_WHITELIST = (
+# Exact executable names permitted in fallback mode (no shell interpolation)
+_ALLOWED_EXECUTABLES = frozenset({
     "python3", "python", "pip", "pytest", "ruff", "black", "mypy",
-    "cargo", "rustc", "go ", "go\t", "node", "npm", "npx", "deno",
+    "cargo", "rustc", "go", "node", "npm", "npx", "deno",
     "gcc", "g++", "make", "cmake",
     "ls", "find", "grep", "cat", "head", "tail", "wc", "diff",
-    "git status", "git log", "git diff", "git show",
     "echo",
-)
+})
+_ALLOWED_GIT_SUBCOMMANDS = frozenset({"status", "log", "diff", "show", "init"})
+_SHELL_METACHARS = (";", "&&", "||", "|", "`", "$(", "\n", "\r")
+
+
+def _parse_and_validate_fallback_command(command: str) -> list[str] | None:
+    """Parse command into argv and verify it is permitted without shell injection."""
+    stripped = command.strip()
+    if not stripped:
+        return None
+    if any(tok in stripped for tok in _SHELL_METACHARS):
+        return None
+    try:
+        argv = shlex.split(stripped)
+    except ValueError:
+        return None
+    if not argv:
+        return None
+
+    exe = argv[0].lower()
+    if exe in _ALLOWED_EXECUTABLES:
+        return argv
+    if exe == "git" and len(argv) >= 2 and argv[1].lower() in _ALLOWED_GIT_SUBCOMMANDS:
+        return argv
+    return None
 
 
 class DockerSandbox:
@@ -54,14 +78,15 @@ class DockerSandbox:
         if not self.is_available():
             return await self._whitelist_fallback(command, workspace, timeout)
 
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
             None, self._run_sync, command, workspace, timeout
         )
 
     def _run_sync(self, command: str, workspace: Path, timeout: int) -> str:
         import docker  # already imported during is_available check
-        wrapped = f"timeout {timeout} bash -c {shlex.quote(command)}"
+        safe_timeout = max(1, int(timeout))
+        wrapped = f"timeout {safe_timeout} bash -c {shlex.quote(command)}"
         try:
             output = self._client.containers.run(
                 SANDBOX_IMAGE,
@@ -87,12 +112,12 @@ class DockerSandbox:
     async def _whitelist_fallback(
         self, command: str, workspace: Path, timeout: int
     ) -> str:
-        cmd_lower = command.strip().lower()
-        if not any(cmd_lower.startswith(w) for w in _SHELL_WHITELIST):
+        argv = _parse_and_validate_fallback_command(command)
+        if argv is None:
             return f"ERROR: command not permitted (sandbox unavailable): {command!r}"
         try:
-            proc = await asyncio.create_subprocess_shell(
-                command,
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
                 cwd=str(workspace),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
@@ -104,6 +129,7 @@ class DockerSandbox:
                 )
             except asyncio.TimeoutError:
                 proc.kill()
+                await proc.wait()
                 return f"ERROR: command timed out after {timeout}s"
             return stdout.decode(errors="replace").strip() or "(no output)"
         except Exception as e:

@@ -192,6 +192,9 @@ async def predict_completion_date(
     """
     from datetime import timedelta
 
+    if team_size <= 0:
+        raise HTTPException(status_code=400, detail="team_size must be a positive integer")
+
     # TODO: Implement ML-based prediction
     total_hours = sum(task.estimated_hours for task in remaining_tasks)
     estimated_days = total_hours / (team_size * 6)  # Assuming 6 productive hours/day

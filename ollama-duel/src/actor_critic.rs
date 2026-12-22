@@ -285,8 +285,8 @@ fn parse_critic_response(text: &str) -> CriticVerdict {
     }
 
     // Fallback: scan for a JSON object anywhere in the text
-    if let Some(start) = cleaned.find('{') {
-        if let Some(end) = cleaned.rfind('}') {
+    if let (Some(start), Some(end)) = (cleaned.find('{'), cleaned.rfind('}')) {
+        if start <= end {
             if let Ok(v) = serde_json::from_str::<Value>(&cleaned[start..=end]) {
                 let score = v["score"].as_u64().unwrap_or(5).min(10) as u8;
                 let feedback = v["feedback"].as_str().unwrap_or(cleaned).to_string();
@@ -320,4 +320,33 @@ fn extract_score_heuristic(text: &str) -> Option<u8> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_critic_strict_json_and_fences() {
+        let v = parse_critic_response(
+            r#"```json
+{"score": 9, "feedback": "Clean and accurate", "should_revise": false}
+```"#,
+        );
+        assert_eq!(v.score, 9);
+        assert_eq!(v.feedback, "Clean and accurate");
+        assert!(!v.should_revise);
+    }
+
+    #[test]
+    fn test_parse_critic_clamps_score_and_handles_inverted_braces() {
+        let v = parse_critic_response(r#"{"score": 42, "feedback": "over"}"#);
+        assert_eq!(v.score, 10);
+        assert!(!v.should_revise);
+
+        // Must NOT panic when '}' appears before '{'
+        let v2 = parse_critic_response("} some text with score 8/10 {");
+        assert_eq!(v2.score, 8);
+        assert!(!v2.should_revise);
+    }
 }

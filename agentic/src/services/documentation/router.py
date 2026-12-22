@@ -3,7 +3,7 @@
 from typing import List, Optional, Dict
 from enum import Enum
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 router = APIRouter()

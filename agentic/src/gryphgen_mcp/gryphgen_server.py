@@ -37,6 +37,8 @@ def make_server(
     """
     resolved_key = api_key or os.environ.get("GRYPHGEN_API_KEY") or _read_config_key()
     resolved_url = (base_url or os.environ.get("GRYPHGEN_URL") or _read_config_url() or _DEFAULT_URL).rstrip("/")
+    if not resolved_url.startswith(("http://", "https://")):
+        raise ValueError(f"Invalid GRYPHGEN base URL scheme: {resolved_url!r}")
 
     mcp = FastMCP("gryphgen")
 
@@ -110,7 +112,7 @@ def make_server(
         async with httpx.AsyncClient(timeout=600) as client:
             resp = await client.post(
                 f"{resolved_url}/api/v1/agent/run",
-                json={"task": task, "max_steps": min(max_steps, 50)},
+                json={"task": task, "max_steps": max(1, min(max_steps, 50))},
                 headers={"X-API-Key": resolved_key or "", "User-Agent": "gryphgen-mcp/0.1"},
             )
             resp.raise_for_status()
@@ -153,7 +155,7 @@ def make_server(
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.get(
                 f"{resolved_url}/api/v1/tools/search",
-                params={"q": query, "max_results": max_results},
+                params={"q": query, "max_results": max(1, min(max_results, 20))},
                 headers={"X-API-Key": resolved_key or "", "User-Agent": "gryphgen-mcp/0.1"},
             )
             resp.raise_for_status()

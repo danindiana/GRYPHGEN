@@ -1,8 +1,5 @@
 """Core functionality for ShellGenie."""
 
-import asyncio
-import json
-from typing import Dict, List, Optional
 
 import httpx
 from loguru import logger
@@ -32,8 +29,8 @@ class ShellGenieCore:
 
     def __init__(
         self,
-        model_config: Optional[ModelConfig] = None,
-        app_config: Optional[AppConfig] = None,
+        model_config: ModelConfig | None = None,
+        app_config: AppConfig | None = None,
     ):
         """Initialize ShellGenie.
 
@@ -45,7 +42,7 @@ class ShellGenieCore:
         self.app_config = app_config or AppConfig()
         self.security = SecurityValidator(self.app_config.security_level)
         self.system_info = get_system_info()
-        self.history: List[str] = []
+        self.history: list[str] = []
 
         # Load history
         if self.app_config.history_file:
@@ -138,7 +135,7 @@ class ShellGenieCore:
 
         except httpx.HTTPError as e:
             logger.error(f"Ollama request failed: {e}")
-            raise Exception(f"Failed to generate command with Ollama: {e}")
+            raise Exception(f"Failed to generate command with Ollama: {e}") from e
 
     async def _generate_with_llama_cpp(self, prompt: str) -> str:
         """Generate command using llama.cpp.
@@ -173,11 +170,13 @@ class ShellGenieCore:
 
             return result["choices"][0]["text"]
 
-        except ImportError:
-            raise Exception("llama-cpp-python is not installed. Install with: pip install llama-cpp-python")
+        except ImportError as e:
+            raise Exception(
+                "llama-cpp-python is not installed. Install with: pip install llama-cpp-python"
+            ) from e
         except Exception as e:
             logger.error(f"llama.cpp generation failed: {e}")
-            raise Exception(f"Failed to generate command with llama.cpp: {e}")
+            raise Exception(f"Failed to generate command with llama.cpp: {e}") from e
 
     def _clean_command(self, command: str) -> str:
         """Clean up generated command.
@@ -213,8 +212,8 @@ class ShellGenieCore:
     def execute(
         self,
         command: str,
-        timeout: Optional[int] = None,
-        env: Optional[Dict[str, str]] = None,
+        timeout: int | None = None,
+        env: dict[str, str] | None = None,
     ) -> ExecutionResult:
         """Execute a command.
 
@@ -247,9 +246,9 @@ class ShellGenieCore:
     async def process_request(
         self,
         prompt: str,
-        context: Optional[Dict[str, any]] = None,
-        auto_execute: Optional[bool] = None,
-    ) -> tuple[CommandResponse, Optional[ExecutionResult]]:
+        context: dict[str, any] | None = None,
+        auto_execute: bool | None = None,
+    ) -> tuple[CommandResponse, ExecutionResult | None]:
         """Process a complete request from prompt to execution.
 
         Args:
@@ -283,7 +282,7 @@ class ShellGenieCore:
 
         return response, execution_result
 
-    def get_stats(self) -> Dict[str, any]:
+    def get_stats(self) -> dict[str, any]:
         """Get usage statistics.
 
         Returns:

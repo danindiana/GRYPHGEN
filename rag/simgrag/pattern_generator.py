@@ -5,10 +5,14 @@ Generates pattern graphs from user queries using LLMs.
 The pattern graph captures the semantic structure of the query.
 """
 
-from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass
+
 from loguru import logger
-import ollama
+
+try:
+    import ollama
+except ImportError:
+    ollama = None  # type: ignore[assignment]
 
 
 @dataclass
@@ -30,7 +34,7 @@ class PatternGraph:
     A pattern graph is a set of triples that capture the semantic
     structure of the user's query.
     """
-    triples: List[Triple]
+    triples: list[Triple]
     query: str
 
     def __len__(self) -> int:
@@ -129,6 +133,8 @@ Output:
         prompt = self._create_prompt(query)
 
         try:
+            if ollama is None:
+                raise RuntimeError("ollama package is not installed")
             # Generate pattern using Ollama
             response = ollama.generate(
                 model=self.llm_model,
@@ -158,7 +164,7 @@ Output:
             # Return empty pattern as fallback
             return PatternGraph(triples=[], query=query)
 
-    def _parse_triples(self, text: str) -> List[Triple]:
+    def _parse_triples(self, text: str) -> list[Triple]:
         """
         Parse triples from LLM output.
 
@@ -195,7 +201,7 @@ Output:
 
         return triples
 
-    def batch_generate(self, queries: List[str]) -> List[PatternGraph]:
+    def batch_generate(self, queries: list[str]) -> list[PatternGraph]:
         """
         Generate pattern graphs for multiple queries.
 

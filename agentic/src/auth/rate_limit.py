@@ -35,6 +35,15 @@ class _SlidingWindow:
         cutoff = now - self.window_s
 
         with self._lock:
+            # Periodically prune completely expired buckets to bound memory usage
+            if len(self._buckets) > 1024:
+                stale = [
+                    bk for bk, bdq in self._buckets.items()
+                    if not bdq or bdq[-1] < cutoff
+                ]
+                for bk in stale:
+                    del self._buckets[bk]
+
             if k not in self._buckets:
                 self._buckets[k] = deque()
             dq = self._buckets[k]

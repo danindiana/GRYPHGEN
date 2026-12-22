@@ -16,6 +16,7 @@ Usage:
 """
 
 import hashlib
+import hmac
 import os
 from typing import Optional
 
@@ -28,11 +29,20 @@ _bearer = HTTPBearer(auto_error=False)
 
 def _load_hashes() -> frozenset[str]:
     raw = os.environ.get("GRYPHGEN_API_KEYS", "")
-    return frozenset(h.strip() for h in raw.split(",") if h.strip())
+    return frozenset(h.strip().lower() for h in raw.split(",") if h.strip())
 
 
 def _hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
+
+
+def _matches_any_hash(candidate: str, hashes: frozenset[str]) -> bool:
+    """Constant-time comparison across all configured key hashes."""
+    matched = False
+    for stored in hashes:
+        if hmac.compare_digest(candidate, stored):
+            matched = True
+    return matched
 
 
 def key_fingerprint(key: str) -> str:
@@ -65,7 +75,7 @@ def _check(key: Optional[str]) -> str:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No API keys configured on server",
         )
-    if _hash(key) not in hashes:
+    if not _matches_any_hash(_hash(key), hashes):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid API key",

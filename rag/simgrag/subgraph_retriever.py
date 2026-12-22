@@ -5,14 +5,14 @@ Implements DFS-based retrieval of top-k subgraphs from knowledge graphs
 that are semantically aligned with the pattern graph.
 """
 
-from typing import List, Dict, Tuple, Set, Optional
-from dataclasses import dataclass, field
 import heapq
+from dataclasses import dataclass, field
+
 import networkx as nx
 from loguru import logger
 
-from .pattern_generator import PatternGraph, Triple
 from .gsd_calculator import GSDCalculator
+from .pattern_generator import PatternGraph, Triple
 
 
 @dataclass(order=True)
@@ -23,8 +23,8 @@ class Subgraph:
     Uses @dataclass(order=True) to enable comparison by GSD for heap operations.
     """
     gsd: float
-    triples: List[Triple] = field(compare=False)
-    mapping: Dict[str, str] = field(default_factory=dict, compare=False)
+    triples: list[Triple] = field(compare=False)
+    mapping: dict[str, str] = field(default_factory=dict, compare=False)
 
     def __repr__(self) -> str:
         triples_str = "\n  ".join(str(t) for t in self.triples)
@@ -41,8 +41,8 @@ class KnowledgeGraph:
     def __init__(self):
         """Initialize empty knowledge graph."""
         self.graph = nx.MultiDiGraph()
-        self.triples: List[Triple] = []
-        self._entity_triples: Dict[str, List[Triple]] = {}
+        self.triples: list[Triple] = []
+        self._entity_triples: dict[str, list[Triple]] = {}
 
     def add_triple(self, triple: Triple) -> None:
         """
@@ -70,7 +70,7 @@ class KnowledgeGraph:
         self._entity_triples[triple.head].append(triple)
         self._entity_triples[triple.tail].append(triple)
 
-    def add_triples(self, triples: List[Triple]) -> None:
+    def add_triples(self, triples: list[Triple]) -> None:
         """
         Add multiple triples to the knowledge graph.
 
@@ -82,7 +82,7 @@ class KnowledgeGraph:
 
         logger.info(f"Added {len(triples)} triples to knowledge graph")
 
-    def get_entity_triples(self, entity: str) -> List[Triple]:
+    def get_entity_triples(self, entity: str) -> list[Triple]:
         """
         Get all triples containing an entity.
 
@@ -94,7 +94,7 @@ class KnowledgeGraph:
         """
         return self._entity_triples.get(entity, [])
 
-    def get_neighbors(self, entity: str) -> Set[str]:
+    def get_neighbors(self, entity: str) -> set[str]:
         """
         Get neighboring entities.
 
@@ -152,8 +152,8 @@ class SubgraphRetriever:
     def get_candidate_entities(
         self,
         pattern_entity: str,
-        k: Optional[int] = None
-    ) -> List[Tuple[str, float]]:
+        k: int | None = None
+    ) -> list[tuple[str, float]]:
         """
         Get top-k candidate entities similar to pattern entity.
 
@@ -189,7 +189,7 @@ class SubgraphRetriever:
 
         return candidates[:k]
 
-    def retrieve_top_k(self, pattern: PatternGraph) -> List[Subgraph]:
+    def retrieve_top_k(self, pattern: PatternGraph) -> list[Subgraph]:
         """
         Retrieve top-k subgraphs matching the pattern.
 
@@ -217,7 +217,7 @@ class SubgraphRetriever:
         # But heapq is a min-heap, and we want to keep largest k, so we negate GSD
         # Actually for GSD, smaller is better, so we want the k subgraphs with smallest GSD
         # So we use a max-heap (negate values) to maintain k smallest
-        top_k_heap: List[Tuple[float, Subgraph]] = []
+        top_k_heap: list[tuple[float, Subgraph]] = []
 
         # Start DFS from candidate entities for first pattern triple
         first_triple = pattern.triples[0]
@@ -250,10 +250,10 @@ class SubgraphRetriever:
     def _dfs_expand(
         self,
         pattern: PatternGraph,
-        mapping: Dict[str, str],
+        mapping: dict[str, str],
         triple_idx: int,
-        current_triples: List[Triple],
-        top_k_heap: List[Tuple[float, Subgraph]]
+        current_triples: list[Triple],
+        top_k_heap: list[tuple[float, Subgraph]]
     ) -> None:
         """
         Recursively expand subgraph using DFS.
@@ -309,6 +309,7 @@ class SubgraphRetriever:
                 continue
 
             # Check if tail can be mapped
+            added_tail = False
             if pattern_triple.tail in mapping:
                 # Tail must match existing mapping
                 if kg_triple.tail != mapping[pattern_triple.tail]:
@@ -316,6 +317,7 @@ class SubgraphRetriever:
             else:
                 # Create new mapping for tail
                 mapping[pattern_triple.tail] = kg_triple.tail
+                added_tail = True
 
             # Add triple to current subgraph
             new_triples = current_triples + [kg_triple]
@@ -330,8 +332,8 @@ class SubgraphRetriever:
                 )
 
                 if lower_bound > worst_gsd:
-                    # Prune this branch
-                    if pattern_triple.tail not in mapping:
+                    # Prune this branch and clean up newly created tail mapping
+                    if added_tail:
                         mapping.pop(pattern_triple.tail, None)
                     continue
 
@@ -344,14 +346,14 @@ class SubgraphRetriever:
                 top_k_heap
             )
 
-            # Backtrack mapping if it was newly created
-            if pattern_triple.tail in mapping and mapping[pattern_triple.tail] == kg_triple.tail:
+            # Backtrack mapping ONLY if it was newly created in this frame
+            if added_tail:
                 mapping.pop(pattern_triple.tail, None)
 
     def batch_retrieve(
         self,
-        patterns: List[PatternGraph]
-    ) -> List[List[Subgraph]]:
+        patterns: list[PatternGraph]
+    ) -> list[list[Subgraph]]:
         """
         Retrieve subgraphs for multiple patterns.
 

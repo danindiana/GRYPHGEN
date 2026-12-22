@@ -16,7 +16,6 @@ import argparse
 import hashlib
 import os
 import secrets
-import sys
 
 
 def generate_key() -> tuple[str, str]:

@@ -15,16 +15,15 @@ External MCP servers (optional):
 
 from __future__ import annotations
 
-import asyncio
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from .tools import TOOL_SCHEMAS, dispatch
+from .tools import TOOL_SCHEMAS, _safe_path, dispatch
 
 
 @dataclass
@@ -116,12 +115,12 @@ class AgentRunner:
         try:
             if files:
                 for rel, content in files.items():
-                    p = workspace / rel
+                    p = _safe_path(workspace, rel)
                     p.parent.mkdir(parents=True, exist_ok=True)
                     p.write_text(content)
 
             # Connect to external MCP servers if configured
-            extra_schemas, mcp_sessions = await _connect_mcp_servers(
+            extra_schemas, mcp_sessions, cleanup_hooks = await _connect_mcp_servers(
                 self.mcp_servers, workspace
             )
 
@@ -130,10 +129,13 @@ class AgentRunner:
                     task, workspace, extra_schemas, mcp_sessions
                 )
             finally:
-                for session, proc in mcp_sessions.values():
+                for session, ctx in reversed(cleanup_hooks):
                     try:
                         await session.__aexit__(None, None, None)
-                        proc.terminate()
+                    except Exception:
+                        pass
+                    try:
+                        await ctx.__aexit__(None, None, None)
                     except Exception:
                         pass
         finally:
@@ -237,22 +239,23 @@ class AgentRunner:
 async def _connect_mcp_servers(
     configs: list[McpServerConfig],
     workspace: Path,
-) -> tuple[list[dict], dict[str, Any]]:
+) -> tuple[list[dict], dict[str, Any], list[tuple[Any, Any]]]:
     """
     Launch each MCP server as a subprocess and list its tools.
-    Returns (extra_schemas, {tool_name: (session, proc)}).
+    Returns (extra_schemas, {tool_name: (session, ctx)}, [(session, ctx), ...]).
     """
     if not configs:
-        return [], {}
+        return [], {}, []
 
     try:
         from mcp import ClientSession
         from mcp.client.stdio import StdioServerParameters, stdio_client
     except ImportError:
-        return [], {}
+        return [], {}, []
 
     extra_schemas: list[dict] = []
     sessions: dict[str, Any] = {}
+    cleanup_hooks: list[tuple[Any, Any]] = []
 
     for cfg in configs:
         try:
@@ -265,19 +268,20 @@ async def _connect_mcp_servers(
             read, write = await ctx.__aenter__()
             session = ClientSession(read, write)
             await session.__aenter__()
+            cleanup_hooks.append((session, ctx))
             await session.initialize()
             tools = await session.list_tools()
             for tool in tools.tools:
                 schema = _mcp_tool_to_ollama(cfg.name, tool)
                 extra_schemas.append(schema)
-                sessions[f"{cfg.name}::{tool.name}"] = (session, None)
+                sessions[f"{cfg.name}::{tool.name}"] = (session, ctx)
         except Exception as e:
             import logging
             logging.getLogger(__name__).warning(
                 "Failed to connect to MCP server %r: %s", cfg.name, e
             )
 
-    return extra_schemas, sessions
+    return extra_schemas, sessions, cleanup_hooks
 
 
 def _mcp_tool_to_ollama(server_name: str, tool: Any) -> dict:

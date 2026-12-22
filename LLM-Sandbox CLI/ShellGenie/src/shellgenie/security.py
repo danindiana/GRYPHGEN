@@ -4,7 +4,6 @@ import os
 import re
 import shlex
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
 
 from loguru import logger
 
@@ -78,8 +77,8 @@ class SecurityValidator:
             security_level: The security level to enforce
         """
         self.security_level = security_level
-        self.whitelist: Set[str] = set()
-        self.blacklist: Set[str] = set()
+        self.whitelist: set[str] = set()
+        self.blacklist: set[str] = set()
 
     def validate_command(self, command: str) -> CommandResponse:
         """Validate a command for security risks.
@@ -91,8 +90,8 @@ class SecurityValidator:
             CommandResponse with risk assessment and warnings
         """
         command = command.strip()
-        warnings: List[str] = []
-        alternatives: List[str] = []
+        warnings: list[str] = []
+        alternatives: list[str] = []
         risk_level = "low"
 
         # Check if disabled
@@ -115,10 +114,11 @@ class SecurityValidator:
                     warnings=warnings,
                 )
 
-        # Check dangerous patterns
+        # Check dangerous patterns (never downgrade "critical" to "high")
         dangerous_matches = self._check_dangerous_patterns(command)
         if dangerous_matches:
-            risk_level = "high"
+            if risk_level != "critical":
+                risk_level = "high"
             warnings.extend([f"Dangerous pattern detected: {match}" for match in dangerous_matches])
             if self.security_level == SecurityLevel.STRICT:
                 warnings.append("Command blocked by security policy.")
@@ -140,9 +140,14 @@ class SecurityValidator:
         if network_matches:
             warnings.extend([f"Network activity detected: {match}" for match in network_matches])
 
-        # Check if command is in whitelist
+        # Check if command is in whitelist (never override critical/high or chained commands)
         base_command = self._get_base_command(command)
-        if base_command in self.whitelist:
+        has_shell_chain = any(tok in command for tok in (";", "&&", "||", "|", "`", "$("))
+        if (
+            base_command in self.whitelist
+            and risk_level not in ("high", "critical")
+            and not has_shell_chain
+        ):
             risk_level = "low"
             warnings = []  # Clear warnings for whitelisted commands
 
@@ -179,7 +184,7 @@ class SecurityValidator:
         normalized = " ".join(command.split())
         return any(critical in normalized for critical in self.CRITICAL_COMMANDS)
 
-    def _check_dangerous_patterns(self, command: str) -> List[str]:
+    def _check_dangerous_patterns(self, command: str) -> list[str]:
         """Check for dangerous command patterns."""
         matches = []
         for pattern in self.DANGEROUS_PATTERNS:
@@ -187,7 +192,7 @@ class SecurityValidator:
                 matches.append(pattern)
         return matches
 
-    def _check_moderate_patterns(self, command: str) -> List[str]:
+    def _check_moderate_patterns(self, command: str) -> list[str]:
         """Check for moderately risky patterns."""
         matches = []
         for pattern in self.MODERATE_PATTERNS:
@@ -195,7 +200,7 @@ class SecurityValidator:
                 matches.append(pattern)
         return matches
 
-    def _check_network_patterns(self, command: str) -> List[str]:
+    def _check_network_patterns(self, command: str) -> list[str]:
         """Check for network-related patterns."""
         matches = []
         for pattern in self.NETWORK_PATTERNS:
@@ -219,7 +224,7 @@ class SecurityValidator:
                 return parts[0]
         return ""
 
-    def _suggest_alternatives(self, command: str) -> List[str]:
+    def _suggest_alternatives(self, command: str) -> list[str]:
         """Suggest safer alternatives for risky commands."""
         alternatives = []
 
@@ -295,7 +300,7 @@ def sanitize_environment() -> dict:
     return safe_env
 
 
-def validate_path(path: str, base_dir: Optional[str] = None) -> Tuple[bool, str]:
+def validate_path(path: str, base_dir: str | None = None) -> tuple[bool, str]:
     """Validate that a path is safe and within allowed boundaries.
 
     Args:
@@ -315,7 +320,7 @@ def validate_path(path: str, base_dir: Optional[str] = None) -> Tuple[bool, str]
         # If base_dir is specified, ensure path is within it
         if base_dir:
             base_path = Path(base_dir).resolve()
-            if not str(resolved_path).startswith(str(base_path)):
+            if not resolved_path.is_relative_to(base_path):
                 return False, f"Path is outside allowed directory: {base_dir}"
 
         # Check for suspicious patterns

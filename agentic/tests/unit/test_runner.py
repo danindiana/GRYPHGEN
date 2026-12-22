@@ -1,5 +1,8 @@
 """Unit tests for agent/runner.py (AgentRunner ReAct loop)."""
 
+from collections import deque
+
+import httpx
 import pytest
 
 
@@ -8,6 +11,35 @@ def _chat_resp(content="", tool_calls=None):
     if tool_calls:
         msg["tool_calls"] = tool_calls
     return {"message": msg}
+
+
+class _LocalHttpxMock:
+    """Lightweight offline replacement for pytest-httpx's httpx_mock fixture."""
+
+    def __init__(self) -> None:
+        self._responses: deque[httpx.Response] = deque()
+
+    def add_response(self, json: dict, status_code: int = 200) -> None:
+        self._responses.append(httpx.Response(status_code=status_code, json=json))
+
+    def transport(self) -> httpx.MockTransport:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return self._responses.popleft()
+
+        return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def httpx_mock(monkeypatch):
+    mock = _LocalHttpxMock()
+    real_async_client = httpx.AsyncClient
+
+    def _patched_client(*args, **kwargs):
+        kwargs["transport"] = mock.transport()
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _patched_client)
+    return mock
 
 
 @pytest.fixture

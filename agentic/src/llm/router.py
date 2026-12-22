@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import Enum
 import logging
 
 from .generator import GenerationResult
@@ -20,7 +21,6 @@ _CLASSIFIER_SYSTEM = (
 )
 
 # Kept for backward compat with any code that imported the old enum
-from enum import Enum
 
 
 class TaskComplexity(Enum):

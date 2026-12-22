@@ -5,7 +5,7 @@ Computes the semantic distance between pattern graphs and subgraphs
 using entity and relation embeddings.
 """
 
-from typing import Dict, List, Optional
+
 import numpy as np
 from loguru import logger
 from sentence_transformers import SentenceTransformer
@@ -23,7 +23,7 @@ class GSDCalculator:
 
     def __init__(
         self,
-        embedding_model: Optional[SentenceTransformer] = None,
+        embedding_model: SentenceTransformer | None = None,
         model_name: str = "sentence-transformers/all-mpnet-base-v2",
         device: str = "cuda"
     ):
@@ -42,7 +42,7 @@ class GSDCalculator:
             self.embedding_model = embedding_model
 
         # Cache for embeddings
-        self._embedding_cache: Dict[str, np.ndarray] = {}
+        self._embedding_cache: dict[str, np.ndarray] = {}
 
         logger.info("GSDCalculator initialized")
 
@@ -137,8 +137,8 @@ class GSDCalculator:
     def calculate_gsd(
         self,
         pattern: PatternGraph,
-        subgraph_triples: List[Triple],
-        mapping: Optional[Dict[str, str]] = None
+        subgraph_triples: list[Triple],
+        mapping: dict[str, str] | None = None
     ) -> float:
         """
         Calculate Graph Semantic Distance (GSD) between pattern and subgraph.
@@ -194,7 +194,7 @@ class GSDCalculator:
     def calculate_lower_bound_gsd(
         self,
         pattern: PatternGraph,
-        partial_subgraph: List[Triple],
+        partial_subgraph: list[Triple],
         remaining_pattern_size: int
     ) -> float:
         """
@@ -233,8 +233,8 @@ class GSDCalculator:
     def batch_calculate_gsd(
         self,
         pattern: PatternGraph,
-        subgraphs: List[List[Triple]]
-    ) -> List[float]:
+        subgraphs: list[list[Triple]]
+    ) -> list[float]:
         """
         Calculate GSD for multiple subgraphs in batch.
 

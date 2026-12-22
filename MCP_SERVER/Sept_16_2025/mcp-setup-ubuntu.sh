@@ -15,7 +15,7 @@ sudo apt install -y build-essential curl git pkg-config libffi-dev libgmp-dev
 echo "Installing OCaml and OPAM..."
 sudo apt install -y opam
 opam init --disable-sandboxing -y
-eval $(opam env)
+eval "$(opam env)"
 
 # Install OCaml packages for the tool API
 echo "Installing OCaml dependencies..."

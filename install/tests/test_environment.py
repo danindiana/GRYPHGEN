@@ -6,7 +6,6 @@ Tests Python environment and package installations
 
 import sys
 import os
-import subprocess
 from pathlib import Path
 
 
@@ -62,7 +61,7 @@ def test_torch_cuda():
             try:
                 x = torch.randn(100, 100).cuda()
                 y = torch.randn(100, 100).cuda()
-                z = torch.matmul(x, y)
+                _ = torch.matmul(x, y)
                 torch.cuda.synchronize()
                 print("✓ GPU computation test passed")
                 return True
@@ -151,7 +150,7 @@ def main():
     # Test Python version
     print("\nPython Environment:")
     python_ok = test_python_version()
-    venv_ok = test_virtual_environment()
+    test_virtual_environment()
 
     # Test core packages
     print("\nCore Packages:")

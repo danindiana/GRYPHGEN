@@ -1,10 +1,8 @@
 """Unit tests for agent runner and ReAct loop."""
 
-import json
 import tempfile
 from pathlib import Path
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -66,7 +64,7 @@ class TestAgentRunnerRun:
                 total_time_s=0.1,
                 model="test-model",
             )
-            result = await runner.run("test task")
+            await runner.run("test task")
             
             # Verify temp workspace was created
             assert mock_loop.called
@@ -89,7 +87,7 @@ class TestAgentRunnerRun:
                     total_time_s=0.1,
                     model="test-model",
                 )
-                result = await runner.run("test task", workspace=workspace)
+                await runner.run("test task", workspace=workspace)
                 
                 call_args = mock_loop.call_args
                 assert call_args[0][1] == workspace
@@ -111,7 +109,7 @@ class TestAgentRunnerRun:
                     total_time_s=0.1,
                     model="test-model",
                 )
-                result = await runner.run("test task", workspace=workspace, files=files)
+                await runner.run("test task", workspace=workspace, files=files)
                 
                 # Verify files were created
                 assert (workspace / "test.txt").read_text() == "hello"

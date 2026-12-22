@@ -6,7 +6,8 @@ specifically for the RTX 4080 with Ada Lovelace architecture.
 """
 
 import os
-from typing import Optional, Dict, Any
+from typing import Any
+
 import torch
 from loguru import logger
 
@@ -67,7 +68,7 @@ class GPUManager:
 
         return device
 
-    def get_gpu_info(self) -> Dict[str, Any]:
+    def get_gpu_info(self) -> dict[str, Any]:
         """
         Get detailed GPU information.
 
@@ -251,14 +252,14 @@ def enable_flash_attention() -> bool:
         True if Flash Attention is available and enabled, False otherwise.
     """
     try:
-        from torch.nn.attention import SDPBackend, sdpa_kernel
+        from torch.nn.attention import SDPBackend
 
-        # Check if Flash Attention is available
-        backends = [
+        # Check if Flash Attention backend enum is available
+        _ = (
             SDPBackend.FLASH_ATTENTION,
             SDPBackend.EFFICIENT_ATTENTION,
-            SDPBackend.MATH
-        ]
+            SDPBackend.MATH,
+        )
 
         logger.info("Flash Attention 2 enabled for RTX 4080")
         return True

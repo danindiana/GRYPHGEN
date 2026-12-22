@@ -5,16 +5,20 @@ Integrates pattern generation, subgraph retrieval, and answer generation
 to provide end-to-end Knowledge Graph-driven RAG.
 """
 
-from typing import List, Optional, Dict, Any
-from pathlib import Path
-import ollama
+from typing import Any
+
 from loguru import logger
 
-from .pattern_generator import PatternGenerator, PatternGraph
-from .subgraph_retriever import SubgraphRetriever, Subgraph, KnowledgeGraph
-from .gsd_calculator import GSDCalculator
 from common.config import SimGRAGConfig
-from common.utils import setup_logging
+
+from .gsd_calculator import GSDCalculator
+from .pattern_generator import PatternGenerator
+from .subgraph_retriever import KnowledgeGraph, Subgraph, SubgraphRetriever
+
+try:
+    import ollama
+except ImportError:
+    ollama = None  # type: ignore[assignment]
 
 
 class SimGRAGEngine:
@@ -30,8 +34,8 @@ class SimGRAGEngine:
     def __init__(
         self,
         knowledge_graph: KnowledgeGraph,
-        config: Optional[SimGRAGConfig] = None,
-        gsd_calculator: Optional[GSDCalculator] = None
+        config: SimGRAGConfig | None = None,
+        gsd_calculator: GSDCalculator | None = None
     ):
         """
         Initialize SimGRAG engine.
@@ -72,9 +76,9 @@ class SimGRAGEngine:
     def answer_query(
         self,
         query: str,
-        top_k: Optional[int] = None,
+        top_k: int | None = None,
         verbose: bool = True
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Answer a query using SimGRAG.
 
@@ -162,7 +166,7 @@ class SimGRAGEngine:
             }
         }
 
-    def _verbalize_subgraphs(self, subgraphs: List[Subgraph]) -> str:
+    def _verbalize_subgraphs(self, subgraphs: list[Subgraph]) -> str:
         """
         Convert subgraphs to natural language.
 
@@ -190,7 +194,7 @@ class SimGRAGEngine:
     def _generate_answer(
         self,
         query: str,
-        subgraphs: List[Subgraph]
+        subgraphs: list[Subgraph]
     ) -> str:
         """
         Generate answer using LLM with verbalized subgraphs.
@@ -218,6 +222,8 @@ Answer the question concisely based on the provided information. If the informat
 Answer:"""
 
         try:
+            if ollama is None:
+                raise RuntimeError("ollama package is not installed")
             # Generate answer using Ollama
             response = ollama.generate(
                 model=self.config.llm_model,
@@ -238,9 +244,9 @@ Answer:"""
 
     def batch_answer(
         self,
-        queries: List[str],
-        top_k: Optional[int] = None
-    ) -> List[Dict[str, Any]]:
+        queries: list[str],
+        top_k: int | None = None
+    ) -> list[dict[str, Any]]:
         """
         Answer multiple queries.
 
@@ -268,7 +274,7 @@ Answer:"""
 
     def add_knowledge(
         self,
-        triples: List[Any],
+        triples: list[Any],
         verbose: bool = True
     ) -> None:
         """
@@ -295,7 +301,7 @@ Answer:"""
         if verbose:
             logger.info(f"Added {len(triple_objects)} triples to knowledge graph")
 
-    def get_statistics(self) -> Dict[str, Any]:
+    def get_statistics(self) -> dict[str, Any]:
         """
         Get engine statistics.
 
@@ -306,7 +312,7 @@ Answer:"""
             "knowledge_graph": {
                 "num_triples": len(self.kg),
                 "num_entities": len(self.kg.graph.nodes()),
-                "num_relations": len(set(t.relation for t in self.kg.triples))
+                "num_relations": len({t.relation for t in self.kg.triples})
             },
             "config": {
                 "llm_model": self.config.llm_model,

@@ -1,7 +1,10 @@
 """Unit tests for agent/sandbox.py (DockerSandbox)."""
 
-import pytest
+import sys
+import types
 from unittest.mock import MagicMock
+
+import pytest
 
 
 @pytest.fixture
@@ -13,8 +16,9 @@ def sandbox():
 def test_is_available_caches_true(sandbox, monkeypatch):
     mock_client = MagicMock()
     mock_client.ping.return_value = True
-    import docker
-    monkeypatch.setattr(docker, "from_env", lambda: mock_client)
+    fake_docker = types.ModuleType("docker")
+    fake_docker.from_env = lambda: mock_client
+    monkeypatch.setitem(sys.modules, "docker", fake_docker)
     sandbox._available = None
     assert sandbox.is_available() is True
     assert sandbox._available is True
@@ -23,8 +27,9 @@ def test_is_available_caches_true(sandbox, monkeypatch):
 def test_is_available_false_on_exception(sandbox, monkeypatch):
     def raise_err():
         raise Exception("docker not running")
-    import docker
-    monkeypatch.setattr(docker, "from_env", raise_err)
+    fake_docker = types.ModuleType("docker")
+    fake_docker.from_env = raise_err
+    monkeypatch.setitem(sys.modules, "docker", fake_docker)
     sandbox._available = None
     assert sandbox.is_available() is False
     assert sandbox._available is False

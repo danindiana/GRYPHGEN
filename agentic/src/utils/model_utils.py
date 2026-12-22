@@ -1,9 +1,8 @@
 """Model loading and optimization utilities."""
 
 import logging
-from typing import Optional, Dict, Any, Union
+from typing import Optional, Dict, Union
 from dataclasses import dataclass
-from pathlib import Path
 
 import torch
 from transformers import AutoModel, AutoTokenizer, AutoConfig

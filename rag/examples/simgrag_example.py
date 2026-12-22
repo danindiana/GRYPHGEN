@@ -16,15 +16,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from loguru import logger
-from simgrag import (
-    PatternGenerator,
-    SubgraphRetriever,
-    GSDCalculator,
-    SimGRAGEngine
-)
-from simgrag.subgraph_retriever import KnowledgeGraph, Triple
-from common.utils import setup_logging
+
 from common.gpu_utils import optimize_for_rtx4080
+from common.utils import setup_logging
+from simgrag import GSDCalculator, PatternGenerator, SimGRAGEngine, SubgraphRetriever
+from simgrag.subgraph_retriever import KnowledgeGraph, Triple
 
 
 def create_sample_kg() -> KnowledgeGraph:
@@ -100,7 +96,7 @@ def example_pattern_generation():
     for query in queries:
         logger.info(f"\nQuery: {query}")
         pattern = generator.generate(query)
-        logger.info(f"Pattern Graph:")
+        logger.info("Pattern Graph:")
         for triple in pattern.triples:
             logger.info(f"  {triple}")
 
@@ -193,7 +189,7 @@ def example_batch_processing():
 
     results = engine.batch_answer(questions)
 
-    for i, (question, result) in enumerate(zip(questions, results), 1):
+    for i, (question, result) in enumerate(zip(questions, results, strict=True), 1):
         logger.info(f"{i}. Q: {question}")
         logger.info(f"   A: {result['answer']}\n")
 

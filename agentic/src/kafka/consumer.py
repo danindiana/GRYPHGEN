@@ -3,11 +3,10 @@
 import json
 import logging
 import asyncio
-from typing import Dict, Any, Callable, Optional, List, Awaitable
+from typing import Dict, Any, Optional, List
 from abc import ABC, abstractmethod
 
 from aiokafka import AIOKafkaConsumer
-from aiokafka.errors import KafkaError
 
 from ..common.config import get_settings
 

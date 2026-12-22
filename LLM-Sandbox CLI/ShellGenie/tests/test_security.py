@@ -141,6 +141,32 @@ class TestValidatePath:
         assert not is_valid
         assert "not exist" in reason.lower()
 
+    def test_sibling_prefix_traversal_blocked(self, tmp_path):
+        """Sibling directory sharing base prefix must be rejected."""
+        base = tmp_path / "sandbox"
+        base.mkdir()
+        sibling = tmp_path / "sandbox_evil"
+        sibling.mkdir()
+        secret = sibling / "secret.txt"
+        secret.write_text("x")
+
+        is_valid, _ = validate_path(str(secret), base_dir=str(base))
+        assert is_valid is False
+
+    def test_whitelist_does_not_bypass_chained_critical_command(self):
+        """Whitelisting 'echo' must not hide '; rm -rf /'."""
+        validator = SecurityValidator(SecurityLevel.MODERATE)
+        validator.add_to_whitelist("echo")
+        resp = validator.validate_command("echo hi; rm -rf /")
+        assert resp.risk_level == "critical"
+        assert len(resp.warnings) > 0
+
+    def test_cli_module_compiles_and_imports(self):
+        """Verify shellgenie.cli has valid syntax and imports cleanly."""
+        import shellgenie.cli as cli_mod
+
+        assert hasattr(cli_mod, "main")
+
     def test_restricted_directory(self):
         """Test that system directories are restricted."""
         is_valid, reason = validate_path("/dev/sda")

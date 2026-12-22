@@ -1,11 +1,10 @@
 """Tests for common utilities."""
 
-import pytest
-import numpy as np
-from pathlib import Path
-import tempfile
 
-from common.config import Config, GPUConfig, SimGRAGConfig, CAGConfig
+import numpy as np
+import pytest
+
+from common.config import CAGConfig, Config, GPUConfig, SimGRAGConfig
 from common.utils import chunk_text, cosine_similarity, euclidean_distance
 
 

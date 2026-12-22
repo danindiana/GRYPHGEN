@@ -7,9 +7,9 @@ from sqlalchemy import pool
 
 from alembic import context
 
-# Import Base and all models
+# Import Base and all models (side-effect registration on Base.metadata)
 from src.database.session import Base
-from src.database.models import (
+from src.database.models import (  # noqa: F401
     User,
     Project,
     Task,

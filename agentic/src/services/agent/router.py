@@ -9,20 +9,18 @@ alongside the final answer so callers can audit every step.
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-from typing import Any, Optional
-
 import logging
+import os
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Security, status
 from pydantic import BaseModel, Field
 
 from ...agent import AgentResult, AgentRunner
-
-logger = logging.getLogger(__name__)
 from ...auth.api_keys import require_api_key
 from ...auth.rate_limit import agent_limiter
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -101,6 +99,11 @@ async def agent_run(
             task=request.task,
             files=request.files,
         )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid file path: {exc}",
+        ) from exc
     except Exception as exc:
         logger.exception("Agent run failed for task %r", request.task)
         raise HTTPException(

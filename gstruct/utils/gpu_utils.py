@@ -4,7 +4,7 @@ Optimized for NVIDIA RTX 4080 (16GB VRAM, CUDA 12.x)
 """
 
 import os
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, Tuple
 import logging
 
 logger = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ except ImportError:
 
 try:
     import pycuda.driver as cuda
-    import pycuda.autoinit
+    import pycuda.autoinit  # noqa: F401
     PYCUDA_AVAILABLE = True
 except ImportError:
     PYCUDA_AVAILABLE = False
@@ -28,11 +28,8 @@ try:
     import pynvml
     NVML_AVAILABLE = True
 except ImportError:
-    try:
-        import nvidia_smi
-        NVML_AVAILABLE = True
-    except ImportError:
-        NVML_AVAILABLE = False
+    pynvml = None  # type: ignore[assignment]
+    NVML_AVAILABLE = False
 
 try:
     import torch
@@ -82,7 +79,7 @@ def get_gpu_count() -> int:
     return 0
 
 
-def get_gpu_info(device_id: int = 0) -> Dict[str, any]:
+def get_gpu_info(device_id: int = 0) -> Dict[str, Any]:
     """Get detailed GPU information.
 
     Args:
@@ -121,14 +118,20 @@ def get_gpu_info(device_id: int = 0) -> Dict[str, any]:
             info["total_memory"] = torch.cuda.get_device_properties(device_id).total_memory
             info["free_memory"] = torch.cuda.mem_get_info(device_id)[0]
             info["used_memory"] = info["total_memory"] - info["free_memory"]
-            info["memory_utilization"] = (info["used_memory"] / info["total_memory"]) * 100
+            info["memory_utilization"] = (
+                (info["used_memory"] / info["total_memory"]) * 100
+                if info["total_memory"] > 0
+                else 0.0
+            )
         except Exception as e:
             logger.debug(f"Error getting PyTorch GPU info: {e}")
 
     # Get additional info using NVML
-    if NVML_AVAILABLE:
+    if NVML_AVAILABLE and pynvml is not None:
+        nvml_inited = False
         try:
             pynvml.nvmlInit()
+            nvml_inited = True
             handle = pynvml.nvmlDeviceGetHandleByIndex(device_id)
 
             # Update name if not already set
@@ -140,7 +143,9 @@ def get_gpu_info(device_id: int = 0) -> Dict[str, any]:
             info["total_memory"] = mem_info.total
             info["free_memory"] = mem_info.free
             info["used_memory"] = mem_info.used
-            info["memory_utilization"] = (mem_info.used / mem_info.total) * 100
+            info["memory_utilization"] = (
+                (mem_info.used / mem_info.total) * 100 if mem_info.total > 0 else 0.0
+            )
 
             # Get utilization
             util = pynvml.nvmlDeviceGetUtilizationRates(handle)
@@ -154,10 +159,14 @@ def get_gpu_info(device_id: int = 0) -> Dict[str, any]:
             # Get power usage
             info["power_usage"] = pynvml.nvmlDeviceGetPowerUsage(handle) / 1000  # Convert to watts
             info["power_limit"] = pynvml.nvmlDeviceGetPowerManagementLimit(handle) / 1000
-
-            pynvml.nvmlShutdown()
         except Exception as e:
             logger.debug(f"Error getting NVML GPU info: {e}")
+        finally:
+            if nvml_inited:
+                try:
+                    pynvml.nvmlShutdown()
+                except Exception:
+                    pass
 
     return info
 
@@ -193,6 +202,10 @@ def get_optimal_batch_size(
     Returns:
         Optimal batch size
     """
+    if model_memory_mb <= 0:
+        raise ValueError("model_memory_mb must be positive")
+    if available_memory_mb < 0:
+        raise ValueError("available_memory_mb must be non-negative")
     usable_memory = available_memory_mb * safety_margin
     batch_size = int(usable_memory / model_memory_mb)
     return max(1, batch_size)
@@ -301,7 +314,7 @@ def is_rtx_4080() -> bool:
     return "4080" in info.get("name", "")
 
 
-def get_rtx_4080_optimal_settings() -> Dict[str, any]:
+def get_rtx_4080_optimal_settings() -> Dict[str, Any]:
     """Get optimal settings for RTX 4080.
 
     Returns:

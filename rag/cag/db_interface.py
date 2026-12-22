@@ -4,12 +4,13 @@ Database interface for CAG.
 Handles document storage and retrieval from SQLite database.
 """
 
-import sqlite3
-from typing import List, Optional, Dict, Any, Tuple
-from pathlib import Path
-from dataclasses import dataclass
-from loguru import logger
 import json
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from loguru import logger
 
 
 @dataclass
@@ -17,10 +18,10 @@ class Document:
     """Represents a document in the database."""
     id: int
     content: str
-    metadata: Optional[Dict[str, Any]] = None
-    embedding: Optional[List[float]] = None
+    metadata: dict[str, Any] | None = None
+    embedding: list[float] | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert document to dictionary."""
         return {
             "id": self.id,
@@ -50,7 +51,7 @@ class DatabaseInterface:
             >>> db.create_tables()
         """
         self.db_path = db_path
-        self.conn: Optional[sqlite3.Connection] = None
+        self.conn: sqlite3.Connection | None = None
 
         logger.info(f"DatabaseInterface initialized with path: {db_path}")
 
@@ -58,6 +59,7 @@ class DatabaseInterface:
         """Establish database connection."""
         self.conn = sqlite3.connect(str(self.db_path))
         self.conn.row_factory = sqlite3.Row  # Enable dict-like access
+        self.conn.execute("PRAGMA foreign_keys = ON")
         logger.debug(f"Connected to database: {self.db_path}")
 
     def disconnect(self) -> None:
@@ -113,8 +115,8 @@ class DatabaseInterface:
     def add_document(
         self,
         content: str,
-        metadata: Optional[Dict[str, Any]] = None,
-        embedding: Optional[List[float]] = None
+        metadata: dict[str, Any] | None = None,
+        embedding: list[float] | None = None
     ) -> int:
         """
         Add a document to the database.
@@ -163,8 +165,8 @@ class DatabaseInterface:
 
     def add_documents(
         self,
-        documents: List[Tuple[str, Optional[Dict[str, Any]]]]
-    ) -> List[int]:
+        documents: list[tuple[str, dict[str, Any] | None]]
+    ) -> list[int]:
         """
         Add multiple documents in batch.
 
@@ -188,7 +190,7 @@ class DatabaseInterface:
 
         return document_ids
 
-    def get_document(self, document_id: int) -> Optional[Document]:
+    def get_document(self, document_id: int) -> Document | None:
         """
         Retrieve a document by ID.
 
@@ -236,9 +238,9 @@ class DatabaseInterface:
 
     def get_all_documents(
         self,
-        limit: Optional[int] = None,
+        limit: int | None = None,
         offset: int = 0
-    ) -> List[Document]:
+    ) -> list[Document]:
         """
         Retrieve all documents.
 
@@ -258,12 +260,13 @@ class DatabaseInterface:
 
         cursor = self.conn.cursor()
 
-        query = "SELECT id, content, metadata FROM documents"
-
         if limit is not None:
-            query += f" LIMIT {limit} OFFSET {offset}"
-
-        cursor.execute(query)
+            cursor.execute(
+                "SELECT id, content, metadata FROM documents LIMIT ? OFFSET ?",
+                (int(limit), int(offset)),
+            )
+        else:
+            cursor.execute("SELECT id, content, metadata FROM documents")
 
         documents = []
         for row in cursor.fetchall():
@@ -283,7 +286,7 @@ class DatabaseInterface:
         self,
         query: str,
         limit: int = 10
-    ) -> List[Document]:
+    ) -> list[Document]:
         """
         Search documents by content (simple text search).
 

@@ -5,9 +5,9 @@ Manages grid computing resources including allocation, deallocation, and monitor
 """
 
 import asyncio
-from typing import Dict, List, Optional, Any, Set
+from typing import Dict, Any
 from datetime import datetime, timedelta
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 from enum import Enum
 import psutil
 from loguru import logger
@@ -74,6 +74,7 @@ class ResourceManager:
         self.config = config
         self.resources: Dict[str, Resource] = {}
         self.allocations: Dict[str, Dict[str, float]] = {}  # task_id -> {resource_id: amount}
+        self.reservations: Dict[str, Dict[str, float]] = {}  # task_id -> {resource_id: amount}
         self.is_running = False
 
     async def initialize(self):
@@ -90,7 +91,7 @@ class ResourceManager:
         now = datetime.now().isoformat()
 
         # CPU resources
-        cpu_count = psutil.cpu_count(logical=True)
+        cpu_count = psutil.cpu_count(logical=True) or 1
         self.resources["cpu"] = Resource(
             id="cpu",
             type=ResourceType.CPU,
@@ -173,8 +174,19 @@ class ResourceManager:
         """
         logger.info(f"Allocating resources for task {task_id}: {requirements}")
 
-        # Check if resources are available
+        if task_id in self.allocations:
+            return {
+                "success": False,
+                "error": f"Resources already allocated for task {task_id}"
+            }
+
+        # Check if resources are available and amounts are valid
         for resource_id, amount in requirements.items():
+            if amount <= 0:
+                return {
+                    "success": False,
+                    "error": f"Requested amount for {resource_id} must be positive"
+                }
             if resource_id not in self.resources:
                 return {
                     "success": False,
@@ -257,8 +269,19 @@ class ResourceManager:
         """
         logger.info(f"Reserving resources for task {task_id}: {requirements}")
 
-        # Check availability
+        if task_id in self.reservations:
+            return {
+                "success": False,
+                "error": f"Resources already reserved for task {task_id}"
+            }
+
+        # Check availability and amount validity
         for resource_id, amount in requirements.items():
+            if amount <= 0:
+                return {
+                    "success": False,
+                    "error": f"Reserved amount for {resource_id} must be positive"
+                }
             if resource_id not in self.resources:
                 return {
                     "success": False,
@@ -278,6 +301,8 @@ class ResourceManager:
             resource.reserved += amount
             resource.updated_at = datetime.now().isoformat()
 
+        self.reservations[task_id] = dict(requirements)
+
         logger.info(f"✓ Resources reserved for task {task_id}")
 
         return {
@@ -285,6 +310,25 @@ class ResourceManager:
             "task_id": task_id,
             "reserved": requirements,
             "expires_at": (datetime.now() + timedelta(minutes=duration_minutes)).isoformat()
+        }
+
+    async def release_reservation(self, task_id: str) -> Dict[str, Any]:
+        """Release previously reserved resources for a task."""
+        if task_id not in self.reservations:
+            return {
+                "success": False,
+                "error": f"No reservation found for task {task_id}"
+            }
+        reserved = self.reservations.pop(task_id)
+        for resource_id, amount in reserved.items():
+            if resource_id in self.resources:
+                resource = self.resources[resource_id]
+                resource.reserved = max(0.0, resource.reserved - amount)
+                resource.updated_at = datetime.now().isoformat()
+        return {
+            "success": True,
+            "task_id": task_id,
+            "released": reserved,
         }
 
     async def get_resource_status(self) -> Dict[str, Any]:

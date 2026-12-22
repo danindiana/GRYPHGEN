@@ -8,9 +8,9 @@ Reference: https://github.com/hhhuang/CAG
 """
 
 from .cache_manager import CacheManager
-from .kv_cache import KVCache, KVCacheStore
-from .db_interface import DatabaseInterface
 from .cag_engine import CAGEngine
+from .db_interface import DatabaseInterface
+from .kv_cache import KVCache, KVCacheStore
 
 __version__ = "1.0.0"
 

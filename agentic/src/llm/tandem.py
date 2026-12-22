@@ -98,6 +98,9 @@ async def run_strong(
         for kw in ("bug", "issue", "fix", "error", "problem", "incorrect")
     )
 
+    first_impl_tokens = implementation.tokens_used
+    revision_tokens = 0
+
     if needs_revision:
         try:
             implementation = await CODER.generate(
@@ -107,10 +110,11 @@ async def run_strong(
                     f"Original plan:\n{analysis.text}"
                 ),
             )
+            revision_tokens = implementation.tokens_used
         except Exception as e:
             logger.warning("Revision pass failed (%s), keeping first implementation", e)
 
-    total_tokens = analysis.tokens_used + implementation.tokens_used + review.tokens_used
+    total_tokens = analysis.tokens_used + first_impl_tokens + review.tokens_used + revision_tokens
     implementation.tier = "strong"
     implementation.tokens_used = total_tokens
     return implementation

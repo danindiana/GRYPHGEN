@@ -41,13 +41,11 @@ fn run(terminal: &mut ratatui::DefaultTerminal) -> color_eyre::Result<()> {
                     );
 
                     match (code, modifiers) {
-                        (KeyCode::Char('c'), KeyModifiers::CONTROL)
-                        | (KeyCode::Char('q'), KeyModifiers::NONE) => {
-                            if !in_text_input {
-                                app.should_quit = true;
-                            } else if code == KeyCode::Char('c') {
-                                app.should_quit = true;
-                            }
+                        (KeyCode::Char('c'), KeyModifiers::CONTROL) => {
+                            app.should_quit = true;
+                        }
+                        (KeyCode::Char('q'), KeyModifiers::NONE) if !in_text_input => {
+                            app.should_quit = true;
                         }
                         (KeyCode::Enter, _) => app.on_enter(),
                         (KeyCode::Esc, _) => app.on_escape(),

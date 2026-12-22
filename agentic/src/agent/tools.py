@@ -17,9 +17,9 @@ _sandbox = DockerSandbox()
 
 
 def _safe_path(workspace: Path, rel: str) -> Path:
-    target = (workspace / rel).resolve()
     workspace_resolved = workspace.resolve()
-    if not str(target).startswith(str(workspace_resolved)):
+    target = (workspace_resolved / rel).resolve()
+    if not target.is_relative_to(workspace_resolved):
         raise PermissionError(f"Path {rel!r} escapes workspace")
     return target
 
@@ -59,7 +59,9 @@ async def list_dir(workspace: Path, path: str = ".") -> str:
     return "\n".join(entries) if entries else "(empty)"
 
 
-async def run_shell(workspace: Path, command: str) -> str:
+async def run_shell(workspace: Path, command: str, timeout: int | None = None) -> str:
+    if timeout is not None:
+        return await _sandbox.run(command, workspace, timeout=timeout)
     return await _sandbox.run(command, workspace)
 
 
@@ -164,13 +166,21 @@ TOOL_SCHEMAS: list[dict] = [
 async def dispatch(name: str, args: dict[str, Any], workspace: Path) -> str:
     """Route a tool call to its implementation."""
     if name == "read_file":
+        if "path" not in args:
+            return "ERROR: missing required argument 'path'"
         return await read_file(workspace, args["path"])
     if name == "write_file":
+        if "path" not in args or "content" not in args:
+            return "ERROR: missing required arguments 'path' and 'content'"
         return await write_file(workspace, args["path"], args["content"])
     if name == "list_dir":
         return await list_dir(workspace, args.get("path", "."))
     if name == "run_shell":
+        if "command" not in args:
+            return "ERROR: missing required argument 'command'"
         return await run_shell(workspace, args["command"])
     if name == "web_search":
+        if "query" not in args:
+            return "ERROR: missing required argument 'query'"
         return await web_search(args["query"])
     return f"ERROR: unknown tool {name!r}"

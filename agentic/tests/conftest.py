@@ -33,6 +33,14 @@ def authed_client(client):
     return client
 
 
+@pytest.fixture
+def mock_gpu_not_available(monkeypatch):
+    """Simulate a machine without CUDA GPUs."""
+    import torch
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+
 @pytest.fixture(scope="session")
 def event_loop_policy():
     """Set asyncio event loop policy."""

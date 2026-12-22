@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 // ── Top-level ─────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Config {
     #[serde(default)]
     pub actor: ActorConfig,
@@ -156,16 +156,18 @@ impl Default for OllamaConfig {
     }
 }
 
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            actor: ActorConfig::default(),
-            critic: CriticConfig::default(),
-            orchestration: OrchestrationConfig::default(),
-            ollama: OllamaConfig::default(),
-            mcp_servers: vec![],
-        }
+/// Validate that an Ollama base URL uses http:// or https:// with a non-empty host.
+pub fn validate_ollama_url(url: &str) -> Result<()> {
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| anyhow::anyhow!("Ollama URL must start with http:// or https://"))?;
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() || host.chars().any(char::is_whitespace) {
+        anyhow::bail!("Ollama URL must contain a valid hostname");
     }
+    Ok(())
 }
 
 // ── Loaders ───────────────────────────────────────────────────────────────────
@@ -193,5 +195,47 @@ pub fn load_config() -> Result<Config> {
 pub fn load_config_from(path: &str) -> Result<Config> {
     let content = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("Cannot read config {}: {}", path, e))?;
-    toml::from_str(&content).map_err(|e| anyhow::anyhow!("Config parse error: {}", e))
+    let cfg: Config =
+        toml::from_str(&content).map_err(|e| anyhow::anyhow!("Config parse error: {}", e))?;
+    validate_ollama_url(&cfg.ollama.base_url)?;
+    Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_config() {
+        let cfg = Config::default();
+        assert_eq!(cfg.ollama.base_url, "http://localhost:11434");
+        assert_eq!(cfg.orchestration.critique_threshold, 7);
+        assert!(cfg.mcp_servers.is_empty());
+    }
+
+    #[test]
+    fn test_validate_ollama_url() {
+        assert!(validate_ollama_url("http://localhost:11434").is_ok());
+        assert!(validate_ollama_url("https://ollama.example.com").is_ok());
+        assert!(validate_ollama_url("file:///etc/passwd").is_err());
+        assert!(validate_ollama_url("http://").is_err());
+        assert!(validate_ollama_url("http://bad host:11434").is_err());
+    }
+
+    #[test]
+    fn test_load_config_from_toml() {
+        let path = std::env::temp_dir().join(format!(
+            "ollama_duel_cfg_{}.toml",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            "[actor]\nmodel = \"devstral:24b\"\n[ollama]\nbase_url = \"http://127.0.0.1:11436\"\n",
+        )
+        .unwrap();
+        let cfg = load_config_from(path.to_str().unwrap()).unwrap();
+        assert_eq!(cfg.actor.model, "devstral:24b");
+        assert_eq!(cfg.ollama.base_url, "http://127.0.0.1:11436");
+        let _ = std::fs::remove_file(&path);
+    }
 }

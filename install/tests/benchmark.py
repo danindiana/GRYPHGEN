@@ -6,7 +6,6 @@ Performance benchmarks for NVIDIA RTX 4080
 
 import sys
 import time
-import numpy as np
 
 try:
     import torch

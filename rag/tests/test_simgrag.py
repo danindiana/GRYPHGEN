@@ -1,9 +1,10 @@
 """Tests for SimGRAG components."""
 
 import pytest
-from simgrag.pattern_generator import PatternGenerator, PatternGraph, Triple
+
 from simgrag.gsd_calculator import GSDCalculator
-from simgrag.subgraph_retriever import KnowledgeGraph, SubgraphRetriever
+from simgrag.pattern_generator import PatternGraph, Triple
+from simgrag.subgraph_retriever import KnowledgeGraph
 
 
 def test_triple_creation():

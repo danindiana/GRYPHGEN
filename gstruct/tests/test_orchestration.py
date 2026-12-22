@@ -1,15 +1,58 @@
 """Tests for SYMORQ Orchestration module."""
 
-import pytest
 import asyncio
-from unittest.mock import Mock, patch
-
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from SYMORQ.orchestration import Orchestrator
 from config.settings import get_default_config
+
+
+class _FakeSocket:
+    """In-memory mock ZeroMQ async socket for offline unit tests."""
+
+    def __init__(self, sock_type):
+        self.sock_type = sock_type
+        self.bound = []
+        self.connected = []
+        self.subscribed = []
+        self.sent = []
+        self.closed = False
+        self.send_multipart = AsyncMock(side_effect=self._record_send)
+
+    async def _record_send(self, parts):
+        self.sent.append(parts)
+
+    def bind(self, addr: str) -> None:
+        self.bound.append(addr)
+
+    def connect(self, addr: str) -> None:
+        self.connected.append(addr)
+
+    def subscribe(self, prefix: bytes) -> None:
+        self.subscribed.append(prefix)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeZmqContext:
+    def __init__(self) -> None:
+        self.sockets = []
+        self.terminated = False
+
+    def socket(self, sock_type):
+        s = _FakeSocket(sock_type)
+        self.sockets.append(s)
+        return s
+
+    def term(self) -> None:
+        self.terminated = True
 
 
 @pytest.fixture
@@ -19,13 +62,9 @@ def config():
 
 
 @pytest.fixture
-async def orchestrator(config):
-    """Create orchestrator instance."""
-    orch = Orchestrator(config)
-    yield orch
-    # Cleanup
-    if orch.is_running:
-        await orch.shutdown()
+def orchestrator(config):
+    """Create orchestrator instance with an offline ZeroMQ context."""
+    return Orchestrator(config, zmq_context=_FakeZmqContext())
 
 
 class TestOrchestrator:
@@ -64,11 +103,9 @@ class TestOrchestrator:
         """Test task cancellation."""
         await orchestrator.initialize()
 
-        # Submit a task
         task = {"id": "test_task_2", "name": "Test Task 2"}
         await orchestrator.submit_task(task)
 
-        # Cancel the task
         result = await orchestrator.cancel_task("test_task_2")
 
         assert result["success"] is True
@@ -99,13 +136,12 @@ class TestOrchestrator:
         """Test status retrieval."""
         await orchestrator.initialize()
 
-        # Submit some tasks
         await orchestrator.submit_task({"id": "task1", "name": "Task 1"})
         await orchestrator.submit_task({"id": "task2", "name": "Task 2"})
 
         status = orchestrator.get_status()
 
-        assert status["running"] is False  # Not started yet
+        assert status["running"] is False
         assert status["tasks"]["total"] == 2
         assert status["tasks"]["pending"] == 2
 
@@ -116,7 +152,6 @@ class TestOrchestrator:
         """Test concurrent task submission."""
         await orchestrator.initialize()
 
-        # Submit multiple tasks concurrently
         tasks = [
             {"id": f"task_{i}", "name": f"Task {i}"}
             for i in range(10)

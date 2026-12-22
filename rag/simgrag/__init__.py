@@ -8,10 +8,10 @@ Reference: https://arxiv.org/pdf/2412.15272
 Implementation: https://github.com/YZ-Cai/SimGRAG
 """
 
-from .pattern_generator import PatternGenerator
-from .subgraph_retriever import SubgraphRetriever, Subgraph
 from .gsd_calculator import GSDCalculator
+from .pattern_generator import PatternGenerator
 from .simgrag_engine import SimGRAGEngine
+from .subgraph_retriever import Subgraph, SubgraphRetriever
 
 __version__ = "1.0.0"
 

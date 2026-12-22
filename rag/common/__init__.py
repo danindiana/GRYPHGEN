@@ -8,7 +8,7 @@ utility functions.
 
 from .config import Config, load_config
 from .gpu_utils import GPUManager, optimize_for_rtx4080
-from .utils import setup_logging, load_model, get_embeddings
+from .utils import get_embeddings, load_model, setup_logging
 
 __version__ = "1.0.0"
 
